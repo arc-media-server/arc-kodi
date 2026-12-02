@@ -12,6 +12,7 @@ from urllib import error, parse, request
 
 from .api import ArcAPI
 
+PILOT_BUILD = False
 STAGING_ORIGIN = "https://link-staging.arcmediaserver.org"
 IDENTIFIER = re.compile(r"[0-9a-f]{64}")
 HOSTNAME = re.compile(r"[a-z0-9.-]+\.[a-z][a-z0-9-]*")

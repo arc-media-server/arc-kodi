@@ -10,7 +10,7 @@ import xbmcgui
 from arc.api import ArcAPI, APIError, Unreachable, normalise_address
 from arc.discovery import DiscoveryState, scan
 from arc.titlepage import plain_width
-from arc.shared_link import LinkError, SharedLink, STAGING_ORIGIN, device_key_factory
+from arc.shared_link import LinkError, PILOT_BUILD, SharedLink, STAGING_ORIGIN, device_key_factory
 
 from .. import toast
 from ..compat import ADDON, T
@@ -49,7 +49,7 @@ class ConnectWindow(ArcWindow):
         self._discovery = DiscoveryState()
 
     def on_init(self):
-        shared = ADDON.getSettingBool("shared_link_pilot") and bool(device_key_factory())
+        shared = PILOT_BUILD or ADDON.getSettingBool("shared_link_pilot")
         self.set_visible(self.SHARED_LINK, shared)
         if shared:
             self.getControl(self.CONNECT).setWidth(392)
@@ -166,7 +166,6 @@ class SharedLinkWindow(ArcWindow):
 
     def on_init(self):
         self.stop = threading.Event()
-        self.client = SharedLink(STAGING_ORIGIN, device_key_factory())
         self._begin()
 
     def _begin(self):
@@ -175,7 +174,14 @@ class SharedLinkWindow(ArcWindow):
         self.focus_id(self.CANCEL)
         self.set_label(self.CODE, "")
         self.set_text(self.STATUS, T(30640))
-        self.run_async(self.client.start, self._started)
+        self.run_async(self._start, self._started)
+
+    def _start(self):
+        key_factory = device_key_factory()
+        if not key_factory:
+            raise LinkError("key")
+        self.client = SharedLink(STAGING_ORIGIN, key_factory)
+        return self.client.start()
 
     def _started(self, result, error):
         if error:
