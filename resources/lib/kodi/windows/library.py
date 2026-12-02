@@ -6,6 +6,8 @@ Library, Collections) beside it; the count and the page's pills on the right. Ch
 closes this window with ("tab", name) and the app opens that one in its place. Sorted by Title, a
 library has the Apple and Android apps' A–Z bar down the right."""
 
+from copy import copy
+
 import xbmcgui
 
 from arc import browse
@@ -121,6 +123,8 @@ class GridWindow(TabsMixin, ArcWindow):
         self.items = []
         self.total = None
         self.offset = 0
+        self.generation = 0
+        self.loaded_revision = None
         self.loading = False
         self.nav = None
 
@@ -139,21 +143,25 @@ class GridWindow(TabsMixin, ArcWindow):
         if self.loading or (self.total is not None and len(self.items) >= self.total):
             return
         self.loading = True
-        offset = self.offset
+        offset, generation = self.offset, self.generation
+        revision = self.session.library_grid_revision
 
         def done(result, error):
             self.loading = False
+            if generation != self.generation:
+                self._load_more()
+                return
             if error is not None:
                 log.debug("grid load failed: %s", type(error).__name__)
                 self._show_empty()
                 return
             items, total = result
+            if offset == 0:
+                self.loaded_revision = revision
             self.total = total
             self.offset = offset + len(items)
             self.items += items
-            ctrl = self.list_control(GRID)
-            for it in items:
-                ctrl.addItem(item_list_item(self.session, it, self.style))
+            self._append_grid_items(items)
             if not self.items:
                 self._show_empty()
             else:
@@ -166,6 +174,24 @@ class GridWindow(TabsMixin, ArcWindow):
             self._show_count()
 
         self.run_async(lambda: self.loader(offset, PAGE_SIZE), done)
+
+    def _select_grid_item(self, position):
+        if not self.items:
+            return
+        position = min(max(position, 0), len(self.items) - 1)
+        self._focus_memory.remember(GRID, position, self.grid_columns(GRID))
+        self.list_control(GRID).selectItem(position)
+
+    def _append_grid_items(self, items):
+        if not items:
+            return
+        cards = [item_list_item(self.session, it, self.style) for it in items]
+        ctrl = self.list_control(GRID)
+        position = ctrl.getSelectedPosition()
+        # Kodi's label bind resets selection even when the new items are appended. Bind once
+        # per page, then restore the selection after that bind on the same message queue.
+        ctrl.addItems(cards)
+        self._select_grid_item(position)
 
     def _show_count(self):
         count = self.total or len(self.items)
@@ -195,6 +221,8 @@ class GridWindow(TabsMixin, ArcWindow):
         self.loading = True
         self.forget()
         wanted = max(len(self.items), PAGE_SIZE)
+        generation = self.generation
+        revision = self.session.library_grid_revision
 
         def work():
             if not self.paged:
@@ -209,28 +237,36 @@ class GridWindow(TabsMixin, ArcWindow):
 
         def done(result, error):
             self.loading = False
+            if generation != self.generation:
+                self._load_more()
+                return
             if error is not None or not result:
                 log.debug("grid refresh failed: %s", type(error).__name__ if error else "empty")
                 return
             items, total = result
+            self.loaded_revision = revision
             ctrl = self.list_control(GRID)
             old_ids = [it.get("id") for it in self.items]
             new_ids = [it.get("id") for it in items]
             if new_ids == old_ids:
                 for i, it in enumerate(items):
-                    li = ctrl.getListItem(i)
-                    update_list_item(li, it)
-                    set_progress(li, it)
+                    if it != self.items[i]:
+                        li = ctrl.getListItem(i)
+                        update_list_item(li, it)
+                        set_progress(li, it)
                 self.items, self.total = items, total
+                self._show_count()
+                self.refreshed()
                 return
             pos = ctrl.getSelectedPosition()
             focused = old_ids[pos] if 0 <= pos < len(old_ids) else None
             had_focus = self.getFocusId() == GRID
             self.items, self.total, self.offset = items, total, len(items)
+            cards = [item_list_item(self.session, it, self.style) for it in items]
             ctrl.reset()
-            ctrl.addItems([item_list_item(self.session, it, self.style) for it in items])
+            ctrl.addItems(cards)
             if items:
-                ctrl.selectItem(new_ids.index(focused) if focused in new_ids else min(max(pos, 0), len(items) - 1))
+                self._select_grid_item(new_ids.index(focused) if focused in new_ids else pos)
                 self.set_label(EMPTY, "")
                 if had_focus:
                     # Kodi drops the focus from a list while it's emptied and refilled.
@@ -334,7 +370,7 @@ class LibraryWindow(GridWindow):
         self.facets = {}
         self.letter_counts = []     # /items' letters, from the first page
         self.letters = []           # the A–Z bar: (letter, offset of its first title)
-        self.generation = 0         # a new sort or filter starts a new one
+        self.cache_key = (kwargs["library"].get("id"), self.query.genre)
         kwargs["title"] = kwargs["library"].get("name", "")
         kwargs["paged"] = True
         kwargs["tab"] = "browse"
@@ -347,11 +383,51 @@ class LibraryWindow(GridWindow):
         # No Play All or Shuffle here, as the Android app's library: Shuffle is a sort.
         self.set_visible(PLAY_ALL, False)
         self.set_visible(SHUFFLE, False)
-        self._refresh_pills()
         self.set_visible(SORT, True)
         self.set_visible(FILTER, True)
-        self._load_more()
-        self.run_async(lambda: self.session.api.facets(self.library.get("id")), self._got_facets)
+        cached = self.session.library_grids.get(self.cache_key)
+        if cached is not None:
+            self.query = copy(cached["query"])
+            self.items, self.total = list(cached["items"]), cached["total"]
+            self.offset = len(self.items)
+            self.letter_counts = cached["letters"]
+            self.loaded_revision = cached["revision"]
+            self.facets = cached["facets"]
+            self._append_grid_items(self.items)
+            self._select_grid_item(cached["position"])
+            self._show_letters()
+            self._show_count()
+            if self.items:
+                self.focus_when_visible(GRID)
+                if self.loaded_revision != self.session.library_grid_revision:
+                    self.refresh()
+            else:
+                self._show_empty()
+                if self.loaded_revision != self.session.library_grid_revision:
+                    self.total = None
+                    self._load_more()
+        else:
+            self._load_more()
+        self._refresh_pills()
+        if cached is None or cached["revision"] != self.session.library_grid_revision or not self.facets:
+            self.run_async(lambda: self.session.api.facets(self.library.get("id")), self._got_facets)
+
+    def close(self):
+        if self.total is not None:
+            grids = self.session.library_grids
+            try:
+                position = self.list_control(GRID).getSelectedPosition() if self.items else 0
+            except RuntimeError:
+                position = self._focus_memory.positions.get(GRID, 0)
+            grids.pop(self.cache_key, None)
+            grids[self.cache_key] = {
+                "query": copy(self.query), "items": list(self.items), "total": self.total,
+                "letters": self.letter_counts, "position": position,
+                "revision": self.loaded_revision, "facets": self.facets,
+            }
+            if len(grids) > 4:
+                grids.pop(next(iter(grids)))
+        super().close()
 
     def _got_facets(self, facets, error):
         if error is not None:
@@ -443,7 +519,7 @@ class LibraryWindow(GridWindow):
                 return
             self.items += got
             self.offset = len(self.items)
-            self.list_control(GRID).addItems([item_list_item(self.session, it, self.style) for it in got])
+            self._append_grid_items(got)
             log.debug("letter jump: loaded %d titles in %d requests", len(got), len(plan))
             if target < len(self.items):
                 self._land(target)
@@ -451,8 +527,7 @@ class LibraryWindow(GridWindow):
         self.run_async(work, done)
 
     def _land(self, position):
-        self.list_control(GRID).selectItem(position)
-        self._focus_memory.remember(GRID, position, self.grid_columns(GRID))
+        self._select_grid_item(position)
         self.focus_id(GRID)
 
     def onFocus(self, control_id):

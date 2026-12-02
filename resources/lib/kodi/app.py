@@ -313,6 +313,8 @@ class App(object):
         they may have changed, then let the window showing refresh itself. Nothing refreshes
         under the video: windows refresh when it ends anyway, and progress reports would
         otherwise refresh them every few seconds."""
+        if change.touches():
+            self.session.library_grid_revision += 1
         if self.playback is not None:
             return
         api = self.session.api
@@ -705,6 +707,7 @@ class App(object):
 
         def finished():
             if self.playback is pb:
+                self.session.library_grid_revision += 1
                 self.playback = None
 
         pb = Playback(self.session, item, resume_ms=resume_ms, on_finished=finished, queue=queue,
