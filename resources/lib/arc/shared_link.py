@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import ssl
 import subprocess
 from functools import partial
 from urllib import error, parse, request
@@ -18,7 +19,12 @@ P256_SPKI = bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d030107034200"
 
 
 class LinkError(Exception):
-    """A shared link could not be completed."""
+    """A shared link could not be completed. Reason and status are safe to show."""
+
+    def __init__(self, reason, status=None):
+        super().__init__(reason)
+        self.reason = reason
+        self.status = status
 
 
 def server_origin(value):
@@ -64,7 +70,7 @@ class OpenSSLKey:
         self._private = self._run(["genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256"])
         public = self._run(["pkey", "-pubout", "-outform", "DER"], self._private)
         if len(public) != len(P256_SPKI) + 65 or not public.startswith(P256_SPKI + b"\x04"):
-            raise LinkError("Invalid device key")
+            raise LinkError("key")
         self.public = public[len(P256_SPKI):]
 
     def _run(self, args, data=None, pass_fds=()):
@@ -72,7 +78,7 @@ class OpenSSLKey:
             return subprocess.run([self.executable] + args, input=data, check=True, timeout=5,
                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, pass_fds=pass_fds).stdout
         except (OSError, subprocess.SubprocessError):
-            raise LinkError("Device cryptography unavailable") from None
+            raise LinkError("key") from None
 
     def sign(self, message):
         # The signing process reads the key from an anonymous pipe, and the message from stdin.
@@ -98,65 +104,87 @@ class SharedLink:
         self.key_factory = key_factory
         self.opener = opener or request.build_opener(_NoRedirect())
         if not self.origin or not key_factory:
-            raise LinkError("Shared linking unavailable")
+            raise LinkError("unavailable")
 
     def _post(self, origin, path, payload):
         req = request.Request(origin + path, data=json.dumps(payload).encode("utf-8"),
-                              headers={"Content-Type": "application/json", "Accept": "application/json"})
+                              headers={"Content-Type": "application/json", "Accept": "application/json",
+                                       "User-Agent": "Arc for Kodi"})
         try:
             with self.opener.open(req, timeout=10) as response:
                 data = response.read(8193)
                 if len(data) > 8192:
-                    raise LinkError("Oversized link response")
+                    raise LinkError("response")
                 value = json.loads(data)
                 if not isinstance(value, dict):
-                    raise LinkError("Invalid link response")
+                    raise LinkError("response")
                 return response.status, value
         except error.HTTPError as failure:
             with failure:
                 return failure.code, {}
-        except (OSError, ValueError):
-            raise LinkError("Shared linking request failed") from None
+        except OSError as failure:
+            cause = failure.reason if isinstance(failure, error.URLError) else failure
+            kind = "certificate" if isinstance(cause, ssl.SSLCertVerificationError) else "network"
+            raise LinkError(kind) from None
+        except ValueError:
+            raise LinkError("response") from None
+
+    @staticmethod
+    def _expect(status, expected):
+        if status != expected:
+            raise LinkError("http", status)
+
+    @staticmethod
+    def _key_operation(operation):
+        try:
+            return operation()
+        except (OSError, RuntimeError):
+            raise LinkError("key") from None
 
     def start(self):
         for _ in range(3):
-            key = self.key_factory()
+            key = self._key_operation(self.key_factory)
             code = numeric_code(key.public)
             status, data = self._post(self.origin, "/v1/pairings/start",
                                       {"device": "Kodi", "public_key": key.public.hex(), "format": "numeric"})
             if status == 409:
                 continue
+            self._expect(status, 201)
             ttl, interval = data.get("expires_in"), data.get("interval")
-            if (status != 201 or data.get("code") != code or not identifier(data.get("request_id"))
+            if (data.get("code") != code or not identifier(data.get("request_id"))
                     or not identifier(data.get("poll_secret")) or type(ttl) is not int or not 1 <= ttl <= 300
                     or type(interval) is not int or not 1 <= interval <= 60):
-                raise LinkError("Invalid pairing response")
+                raise LinkError("response")
             return key, data
-        raise LinkError("No unique pairing code")
+        raise LinkError("http", 409)
 
     def poll(self, pairing):
         status, data = self._post(self.origin, "/v1/pairings/poll",
                                   {name: pairing[name] for name in ("request_id", "poll_secret")})
         if status in (202, 404, 429, 503):
             return status, None
+        self._expect(status, 200)
         origin, offer = server_origin(data.get("origin")), data.get("offer_id")
-        if status != 200 or not origin or not identifier(offer):
-            raise LinkError("Invalid pairing offer")
+        if not origin or not identifier(offer):
+            raise LinkError("response")
         return status, (origin, offer)
 
     def claim(self, key, pairing, origin, offer):
         path = "/api/v1/auth/link/shared/"
         status, data = self._post(origin, path + "challenge", {"offer_id": offer})
+        self._expect(status, 200)
         challenge = data.get("challenge")
-        if status != 200 or not identifier(challenge):
-            raise LinkError("Invalid pairing challenge")
+        if not identifier(challenge):
+            raise LinkError("response")
         message = "\n".join(("arc-device-claim-v1", origin, pairing["request_id"], offer, challenge)).encode("utf-8")
-        status, data = self._post(origin, path + "claim", {"offer_id": offer, "signature": key.sign(message).hex()})
+        signature = self._key_operation(lambda: key.sign(message))
+        status, data = self._post(origin, path + "claim", {"offer_id": offer, "signature": signature.hex()})
+        self._expect(status, 200)
         token = data.get("token")
-        if status != 200 or not isinstance(token, str) or not token:
-            raise LinkError("Missing device session")
+        if not isinstance(token, str) or not token:
+            raise LinkError("response")
         api = ArcAPI(origin, token=token, opener=self.opener)
         auth = api.auth_status()
         if not isinstance(auth, dict) or not auth.get("signed_in"):
-            raise LinkError("Invalid device session")
+            raise LinkError("response")
         return token, auth

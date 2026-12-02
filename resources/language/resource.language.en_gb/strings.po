@@ -1619,7 +1619,7 @@ msgid "The code expired. Get a new code to continue."
 msgstr ""
 
 msgctxt "#30644"
-msgid "Couldn’t finish linking. Try a new code or enter the server address."
+msgid "Couldn’t connect to the approved server."
 msgstr ""
 
 msgctxt "#30645"
@@ -1628,4 +1628,32 @@ msgstr ""
 
 msgctxt "#30646"
 msgid "Shared device linking (staging pilot)"
+msgstr ""
+
+msgctxt "#30647"
+msgid "Couldn’t get a linking code."
+msgstr ""
+
+msgctxt "#30648"
+msgid "Couldn’t check whether the code was approved."
+msgstr ""
+
+msgctxt "#30649"
+msgid "Kodi couldn’t use the device key."
+msgstr ""
+
+msgctxt "#30650"
+msgid "Kodi couldn’t verify the HTTPS certificate."
+msgstr ""
+
+msgctxt "#30651"
+msgid "Kodi couldn’t reach the linking endpoint."
+msgstr ""
+
+msgctxt "#30652"
+msgid "The endpoint returned HTTP %d."
+msgstr ""
+
+msgctxt "#30653"
+msgid "The endpoint returned an unexpected response."
 msgstr ""

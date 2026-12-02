@@ -1,5 +1,7 @@
 import os
+import ssl
 import subprocess
+from urllib.error import URLError
 
 import pytest
 
@@ -64,3 +66,36 @@ def test_retries_collision_and_refuses_a_different_numeric_code(monkeypatch):
         client.start()
     assert len(calls) == 2
     assert calls[1][2] == {"device": "Kodi", "public_key": Key.public.hex(), "format": "numeric"}
+
+
+def test_start_preserves_http_status_without_exposing_response(monkeypatch):
+    class Key:
+        public = bytes([4]) + bytes(64)
+
+    client = shared_link.SharedLink("https://link.example", Key)
+    monkeypatch.setattr(client, "_post", lambda *_: (503, {"ignored": "test fixture"}))
+    with pytest.raises(shared_link.LinkError) as failure:
+        client.start()
+    assert (failure.value.reason, failure.value.status, str(failure.value)) == ("http", 503, "http")
+
+
+def test_start_classifies_certificate_verification_error():
+    class Key:
+        public = bytes([4]) + bytes(64)
+
+    class Opener:
+        def open(self, *_args, **_kwargs):
+            raise URLError(ssl.SSLCertVerificationError("test certificate details"))
+
+    client = shared_link.SharedLink("https://link.example", Key, opener=Opener())
+    with pytest.raises(shared_link.LinkError, match="^certificate$"):
+        client.start()
+
+
+def test_start_classifies_native_key_error():
+    def unavailable():
+        raise OSError("test platform details")
+
+    client = shared_link.SharedLink("https://link.example", unavailable)
+    with pytest.raises(shared_link.LinkError, match="^key$"):
+        client.start()

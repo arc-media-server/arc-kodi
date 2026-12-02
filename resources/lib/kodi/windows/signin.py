@@ -10,7 +10,7 @@ import xbmcgui
 from arc.api import ArcAPI, APIError, Unreachable, normalise_address
 from arc.discovery import DiscoveryState, scan
 from arc.titlepage import plain_width
-from arc.shared_link import SharedLink, STAGING_ORIGIN, device_key_factory
+from arc.shared_link import LinkError, SharedLink, STAGING_ORIGIN, device_key_factory
 
 from .. import toast
 from ..compat import ADDON, T
@@ -179,7 +179,7 @@ class SharedLinkWindow(ArcWindow):
 
     def _started(self, result, error):
         if error:
-            self._failed(T(30644))
+            self._failed_stage("start", 30647, error)
             return
         self.key, self.pairing = result
         self.set_label(self.CODE, self.pairing["code"])
@@ -200,8 +200,11 @@ class SharedLinkWindow(ArcWindow):
         return None
 
     def _offered(self, result, error):
-        if error or not result:
-            self._failed(T(30644) if error else T(30643))
+        if error:
+            self._failed_stage("poll", 30648, error)
+            return
+        if not result:
+            self._failed(T(30643))
             return
         self.origin, self.offer = result
         self.phase = "offered"
@@ -210,6 +213,21 @@ class SharedLinkWindow(ArcWindow):
         self.set_label(self.ACTION, T(30645))
         self.set_visible(self.ACTION, True)
         self.focus_id(self.ACTION)
+
+    def _failed_stage(self, phase, message_id, error):
+        # Never log exception text here. Transport exceptions can contain addresses and responses.
+        detail = ""
+        if isinstance(error, LinkError):
+            if error.status is not None:
+                detail = T(30652) % error.status
+            else:
+                detail_id = {"key": 30649, "certificate": 30650, "network": 30651, "response": 30653}.get(error.reason)
+                if detail_id:
+                    detail = T(detail_id)
+            log.warning("shared link %s failed (%s, status=%s)", phase, error.reason, error.status)
+        else:
+            log.warning("shared link %s failed (%s)", phase, type(error).__name__)
+        self._failed(" ".join(part for part in (T(message_id), detail) if part))
 
     def _failed(self, message):
         self.phase = "retry"
@@ -232,7 +250,7 @@ class SharedLinkWindow(ArcWindow):
 
     def _claimed(self, result, error):
         if error:
-            self._failed(T(30644))
+            self._failed_stage("claim", 30644, error)
             return
         token, auth = result
         self.session.clear_sign_in()
