@@ -10,6 +10,7 @@ import xbmcgui
 
 from arc import artwork
 from arc import home as homerows
+from arc.focus import shelf_position
 from arc import models
 from arc import together as wt
 
@@ -66,6 +67,8 @@ class HomeWindow(ArcWindow):
         self.places = []
         self._focused_once = False
         self._refreshing = False
+        self._row_generation = 0
+        self._last_shelf = None
         self._row = None  # the row with the focus, as of the last key (see on_action)
         self.nav = None           # a callback the app sets: nav(kind, payload)
 
@@ -193,8 +196,24 @@ class HomeWindow(ArcWindow):
         return ""
 
     def _load_rows(self):
+        self._row_generation += 1
+        generation = self._row_generation
         for i, row in enumerate(self.rows):
-            self.run_async(lambda r=row: self._fetch_row(r), lambda cards, err, idx=i: self._fill_row(idx, cards, err))
+            self.run_async(lambda r=row: self._fetch_row(r),
+                           lambda cards, err, idx=i: self._loaded_row(generation, idx, cards, err))
+
+    def _loaded_row(self, generation, idx, cards, error):
+        if generation != self._row_generation or idx >= len(self.rows):
+            return
+        row = self.rows[idx]
+        if error is not None and "cards" in row:
+            log.debug("row %d refresh failed: %s", idx, type(error).__name__)
+            return
+        spoilers = bool((self.session.prefs or {}).get("hide_spoilers"))
+        if error is None and row.get("cards") == cards and row.get("hide_spoilers") == spoilers:
+            return
+        row["hide_spoilers"] = spoilers
+        self._fill_row(idx, cards, error)
 
     def _fetch_row(self, row):
         api = self.session.api
@@ -271,15 +290,21 @@ class HomeWindow(ArcWindow):
         if idx >= len(self.rows):
             return
         row = self.rows[idx]
-        ctrl = self.list_control(self._list_id(idx))
-        keep = ctrl.getSelectedPosition() if self._refreshing else 0
-        had_focus = self._refreshing and self._focused_once and self._row == idx
+        control_id = self._list_id(idx)
+        ctrl = self.list_control(control_id)
+        cards = cards or []
+        selected = ctrl.getSelectedPosition() if self._refreshing else 0
+        keep = shelf_position(row.get("cards", []), cards, selected)
+        had_focus = self._refreshing and self._focused_once and self.getFocusId() == control_id
+        items = [card_list_item(self.session, card, row["style"], row.get("season_posters", False))
+                 for card in cards]
         ctrl.reset()
-        ctrl.addItems([card_list_item(self.session, card, row["style"], row.get("season_posters", False))
-                       for card in cards or []])
-        row["cards"] = cards or []
-        if keep > 0 and cards:
-            ctrl.selectItem(min(keep, len(cards) - 1))
+        ctrl.addItems(items)
+        row["cards"] = cards
+        if cards:
+            self._focus_memory.remember(control_id, keep)
+            if keep != 0:
+                ctrl.selectItem(keep)
         if had_focus:
             # Kodi drops the focus from a list while it's emptied and refilled (it hides when
             # empty): give it back, or, if the row is now empty (its last card was removed from
@@ -317,6 +342,7 @@ class HomeWindow(ArcWindow):
             return
         idx = self._row_at(control_id)
         if idx is not None:
+            self._last_shelf = idx
             self._update_hero(idx)
 
     def _leave_hero_spot(self):
@@ -393,7 +419,11 @@ class HomeWindow(ArcWindow):
         place = self.places[pos]
         pid = place[0]
         if pid == "home":
-            self.focus_id(ROWS)
+            idx = self._last_shelf
+            if idx is None or idx >= len(self.rows) or not self.rows[idx].get("cards"):
+                idx = self._first_row()
+            if idx is not None:
+                self._focus_row(idx)
         elif pid == "profile":
             self.result = "switch_profile"
             self.close()

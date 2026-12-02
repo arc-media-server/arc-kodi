@@ -12,15 +12,15 @@
 
     <control type="grouplist" id="900">
       <left>112</left><top>130</top><width>1808</width><height>950</height>
-      <!-- A focused group fills the viewport, so Kodi lands it at the same position going up
-           or down. Its shelf starts at the top. Two -475 gaps cancel a group's 950 pixels,
-           leaving the following spacer (shelf height plus 24) to position the next shelf. -->
+      <!-- A focused group fills the viewport for the same position going up or down.
+           The first shelf sits below the tabs. Later shelves sit 350 px lower in their groups.
+           Shorten the first stride by 350 px to keep the spacing between the first two shelves. -->
       <orientation>vertical</orientation><itemgap>-475</itemgap>
       <scrolltime tween="cubic" easing="out">260</scrolltime>
       <onleft>noop</onleft><onup>120</onup><ondown>noop</ondown>
-        <include content="RecommendedShelf"><param name="row" value="PosterRow"/><param name="title" value="3101"/><param name="list" value="3001"/><param name="height" value="510"/><param name="stride" value="614"/></include>
-        <include content="RecommendedShelf"><param name="row" value="ThumbRow"/><param name="title" value="3501"/><param name="list" value="3401"/></include>
-        <include content="RecommendedShelf"><param name="row" value="BackdropRow"/><param name="title" value="3901"/><param name="list" value="3801"/></include>
+        <include content="RecommendedShelf"><param name="row" value="PosterRow"/><param name="title" value="3101"/><param name="list" value="3001"/><param name="height" value="510"/><param name="stride" value="264"/><param name="title_top" value="0"/><param name="list_top" value="80"/></include>
+        <include content="RecommendedShelf"><param name="row" value="ThumbRow"/><param name="title" value="3501"/><param name="list" value="3401"/><param name="stride" value="154"/><param name="title_top" value="0"/><param name="list_top" value="80"/></include>
+        <include content="RecommendedShelf"><param name="row" value="BackdropRow"/><param name="title" value="3901"/><param name="list" value="3801"/><param name="stride" value="154"/><param name="title_top" value="0"/><param name="list_top" value="80"/></include>
         <include content="RecommendedShelf"><param name="row" value="PosterRow"/><param name="title" value="3102"/><param name="list" value="3002"/><param name="height" value="510"/><param name="stride" value="614"/></include>
         <include content="RecommendedShelf"><param name="row" value="ThumbRow"/><param name="title" value="3502"/><param name="list" value="3402"/></include>
         <include content="RecommendedShelf"><param name="row" value="BackdropRow"/><param name="title" value="3902"/><param name="list" value="3802"/></include>
