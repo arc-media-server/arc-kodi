@@ -866,15 +866,17 @@
       </control>
     </definition>
   </include>
-  <!-- Recommended shelves start at the top of a group as tall as their viewport. -->
+  <!-- Recommended keeps its first shelf under the tabs, then anchors later shelves lower down. -->
   <include name="RecommendedShelf">
     <param name="row"/><param name="title"/><param name="list"/>
     <param name="height" default="400"/><param name="stride" default="504"/>
+    <param name="title_top" default="350"/><param name="list_top" default="430"/>
     <definition>
       <include content="$PARAM[row]">
         <param name="title" value="$PARAM[title]"/><param name="list" value="$PARAM[list]"/>
         <param name="onleft" value="noop"/><param name="width" value="1808"/>
         <param name="height" value="$PARAM[height]"/><param name="group_height" value="950"/>
+        <param name="title_top" value="$PARAM[title_top]"/><param name="list_top" value="$PARAM[list_top]"/>
       </include>
       <control type="group">
         <height>$PARAM[stride]</height>

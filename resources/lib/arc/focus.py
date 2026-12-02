@@ -30,3 +30,17 @@ class FocusMemory(object):
         self.positions[control] = position
         if columns > 0:
             self.rows[(control, position // columns)] = position
+
+
+
+def shelf_position(previous, current, selected):
+    """Keep the selected card by ID when a refresh inserts or moves titles."""
+    if not current:
+        return 0
+    if 0 <= selected < len(previous):
+        card_id = previous[selected].get("id")
+        if card_id is not None:
+            for index, card in enumerate(current):
+                if card.get("id") == card_id:
+                    return index
+    return min(max(selected, 0), len(current) - 1)
