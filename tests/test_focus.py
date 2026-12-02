@@ -43,3 +43,19 @@ def test_horizontal_sections_keep_independent_positions():
     memory.enter(3002, 7, 10)
     assert memory.enter(3001, 0, 5) == 3
     assert memory.enter(3002, 0, 10) == 7
+
+
+def test_shelf_refresh_keeps_the_focused_card_after_an_insert():
+    from arc.focus import shelf_position
+
+    before = [{"id": "first"}, {"id": "second"}]
+    after = [{"id": "new"}] + before
+    assert shelf_position(before, after, 1) == 2
+
+
+def test_shelf_refresh_clamps_selection_when_the_card_was_removed():
+    from arc.focus import shelf_position
+
+    before = [{"id": "first"}, {"id": "second"}]
+    assert shelf_position(before, before[:1], 1) == 0
+    assert shelf_position(before, [], 1) == 0
