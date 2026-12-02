@@ -31,6 +31,8 @@ class Session(object):
         # The last Recommended page per library id, shown at once on the next visit while a fresh
         # one loads (dropped with the profile).
         self.recommended = {}
+        self.library_grids = {}
+        self.library_grid_revision = 0
         self.api = ArcAPI(self.base_url or "", token=lambda: self._token,
                           user_agent="Arc for Kodi/%s" % ADDON_VERSION)
         self.artwork = ArtworkProxy(self.api)
@@ -48,6 +50,7 @@ class Session(object):
     def set_server(self, base_url, name=""):
         if self.base_url != base_url:
             journal().clear()
+            self.library_grids.clear()
         self.base_url = base_url
         self.identity_name = name
         self.api.base_url = base_url.rstrip("/")
@@ -99,11 +102,13 @@ class Session(object):
     def forget_profile(self):
         self.profile = None
         self.recommended = {}
+        self.library_grids.clear()
         storage.update(profile_id=None, profile_name=None, profile_admin=False, profile_color=None)
 
     def forget_server(self):
         self.base_url = None
         self.identity_name = ""
+        self.library_grids.clear()
         self.api.base_url = ""
         storage.clear()
 
@@ -116,6 +121,7 @@ class Session(object):
         self.auto_profile_id = None
         self._token = None
         self.profile = None
+        self.library_grids.clear()
         storage.clear()
         if self.base_url:
             storage.update(base_url=self.base_url, server_name=self.identity_name)
