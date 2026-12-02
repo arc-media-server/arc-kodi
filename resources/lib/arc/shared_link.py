@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+from functools import partial
 from urllib import error, parse, request
 
 from .api import ArcAPI
@@ -49,6 +50,14 @@ def openssl_path():
     return shutil.which("openssl") if os.name == "posix" and os.path.isdir("/dev/fd") else None
 
 
+def device_key_factory():
+    if os.name == "nt":
+        from .shared_link_windows import WindowsKey
+        return WindowsKey
+    executable = openssl_path()
+    return partial(OpenSSLKey, executable) if executable else None
+
+
 class OpenSSLKey:
     def __init__(self, executable):
         self.executable = executable
@@ -84,11 +93,11 @@ class _NoRedirect(request.HTTPRedirectHandler):
 
 
 class SharedLink:
-    def __init__(self, origin, executable, opener=None):
+    def __init__(self, origin, key_factory, opener=None):
         self.origin = server_origin(origin)
-        self.executable = executable
+        self.key_factory = key_factory
         self.opener = opener or request.build_opener(_NoRedirect())
-        if not self.origin or not executable:
+        if not self.origin or not key_factory:
             raise LinkError("Shared linking unavailable")
 
     def _post(self, origin, path, payload):
@@ -111,7 +120,7 @@ class SharedLink:
 
     def start(self):
         for _ in range(3):
-            key = OpenSSLKey(self.executable)
+            key = self.key_factory()
             code = numeric_code(key.public)
             status, data = self._post(self.origin, "/v1/pairings/start",
                                       {"device": "Kodi", "public_key": key.public.hex(), "format": "numeric"})

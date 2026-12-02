@@ -1,3 +1,4 @@
+import os
 import subprocess
 
 import pytest
@@ -28,12 +29,27 @@ def test_p256_code_and_signature(tmp_path):
                     "-signature", str(signature)], input=message, check=True, capture_output=True)
 
 
+def test_windows_der_canonicalizes_unsigned_integers():
+    from arc.shared_link_windows import _der_signature
+    assert _der_signature(bytes(31) + b"\x01" + bytes(31) + b"\x80") == bytes.fromhex("300702010102020080")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="requires Windows CNG")
+def test_windows_pairing_signature():
+    pytest.importorskip("cryptography")
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    key = shared_link.device_key_factory()()
+    public = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), key.public)
+    message = b"arc-device-claim-v1\nhttps://arc.example\nrequest\noffer\nchallenge"
+    public.verify(key.sign(message), message, ec.ECDSA(hashes.SHA256()))
+
+
 def test_retries_collision_and_refuses_a_different_numeric_code(monkeypatch):
     class Key:
         public = bytes([4]) + bytes(64)
 
-    monkeypatch.setattr(shared_link, "OpenSSLKey", lambda *_: Key())
-    client = shared_link.SharedLink("https://link.example", "fixture")
+    client = shared_link.SharedLink("https://link.example", Key)
     calls = []
 
     def post(origin, path, payload):

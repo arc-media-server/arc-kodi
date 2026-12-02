@@ -10,7 +10,7 @@ import xbmcgui
 from arc.api import ArcAPI, APIError, Unreachable, normalise_address
 from arc.discovery import DiscoveryState, scan
 from arc.titlepage import plain_width
-from arc.shared_link import SharedLink, STAGING_ORIGIN, openssl_path
+from arc.shared_link import SharedLink, STAGING_ORIGIN, device_key_factory
 
 from .. import toast
 from ..compat import ADDON, T
@@ -49,7 +49,7 @@ class ConnectWindow(ArcWindow):
         self._discovery = DiscoveryState()
 
     def on_init(self):
-        shared = ADDON.getSettingBool("shared_link_pilot") and bool(openssl_path())
+        shared = ADDON.getSettingBool("shared_link_pilot") and bool(device_key_factory())
         self.set_visible(self.SHARED_LINK, shared)
         if shared:
             self.getControl(self.CONNECT).setWidth(392)
@@ -166,7 +166,7 @@ class SharedLinkWindow(ArcWindow):
 
     def on_init(self):
         self.stop = threading.Event()
-        self.client = SharedLink(STAGING_ORIGIN, openssl_path())
+        self.client = SharedLink(STAGING_ORIGIN, device_key_factory())
         self._begin()
 
     def _begin(self):

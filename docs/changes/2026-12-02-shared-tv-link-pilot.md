@@ -1,6 +1,6 @@
 # Link Kodi through the staging service
 
-On a POSIX Kodi install with the OpenSSL executable, enable **Shared device linking
+On Windows or a POSIX Kodi install with the OpenSSL executable, enable **Shared device linking
 (staging pilot)** in the add-on settings. Choose **Link with phone** on the server setup
 screen and enter the eight-digit code in the Arc staging server's **Link a Device**
 page. Confirm the destination on Kodi. Direct address entry and server discovery
