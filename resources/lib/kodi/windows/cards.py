@@ -9,9 +9,6 @@ from ..compat import T, episode_code
 from .base import list_item
 
 
-_CARD_SLOTS = {homerows.POSTER: artwork.POSTER, homerows.THUMB: artwork.THUMB, homerows.BACKDROP: artwork.BACKDROP}
-
-
 def item_art(session, item):
     img = models.images(item)
     return {
@@ -29,7 +26,7 @@ def card_list_item(session, card, style, season_posters=False):
     if models.spoiler_hidden(session.prefs, item):
         card = homerows.without_spoilers(card)
     picture = homerows.card_art(card, style, season_posters)
-    art = {"thumb": session.art(picture, _CARD_SLOTS.get(style, artwork.POSTER)),
+    art = {"thumb": session.art(picture, artwork.CARD_SLOTS.get(style, artwork.POSTER)),
            "poster": session.art(card.get("poster"), artwork.POSTER),
            "fanart": session.art(card.get("backdrop"), artwork.SCREEN),
            "clearlogo": session.art(card.get("logo"), (320, 0))}

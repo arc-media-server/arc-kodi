@@ -10,6 +10,7 @@ from copy import copy
 
 import xbmcgui
 
+from arc import artwork
 from arc import browse
 from arc.browse import WATCHLIST_SHOWS, WATCHLIST_SORTS
 from arc import home as homerows
@@ -447,7 +448,9 @@ class LibraryWindow(GridWindow):
         self.set_label(FILTER, T(30606) % n if n else T(30124))
 
     def _items(self, offset, limit):
-        page = self.session.api.items(self.query.parameters(self.library, offset, limit, letters=offset == 0))
+        params = self.query.parameters(self.library, offset, limit, letters=offset == 0)
+        warm = artwork.warm_hint(self.style, self.session.gui_dimensions) if offset == 0 else None
+        page = self.session.api.items(params, artwork_warm=warm)
         if offset == 0:
             self.letter_counts = page.get("letters") or []
         return page.get("items", []), page.get("total", 0)

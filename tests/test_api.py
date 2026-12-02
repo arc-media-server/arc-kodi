@@ -102,3 +102,15 @@ def test_missing_episodes_are_opt_in_and_authenticated():
     api.seasons("show", missing=True)
     assert [r["query"] for r in server.requests] == [{}, {"missing": "1"}]
     assert all(r["auth"] == "Bearer tok" for r in server.requests)
+
+
+def test_artwork_warm_hint_is_optional_and_sent_with_browsing_requests():
+    api, server = make({("GET", "home/continue"): (200, []),
+                        ("GET", "items"): (200, {"items": []})})
+    assert api.continue_watching(artwork_warm="thumb 464 261") == []
+    assert api.items({"offset": "0"}, artwork_warm="poster 488 732") == {"items": []}
+    api.items({"offset": "60"})
+    header = "X-arc-artwork-warm"
+    assert [r["headers"].get(header) for r in server.requests] == [
+        "thumb 464 261", "poster 488 732", None,
+    ]
