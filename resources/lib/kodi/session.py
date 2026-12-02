@@ -1,13 +1,19 @@
 """The app's state: the server, the device token, the chosen profile, prefs and libraries. One of
 these is made at start-up and passed to every window. It owns the ArcAPI and the artwork proxy."""
 
+import json
+from pathlib import Path
+
+import xbmc
+
+from arc import artwork as artwork_requests
 from arc import home as homerows
 from arc.api import ArcAPI, APIError
 from arc.launch import launch_profile
 
 from . import storage
 from .artwork import ArtworkProxy
-from .compat import ADDON_VERSION
+from .compat import ADDON_VERSION, ensure_profile
 from .device_logs import journal
 from .log import log
 
@@ -33,7 +39,9 @@ class Session(object):
         self.recommended = {}
         self.api = ArcAPI(self.base_url or "", token=lambda: self._token,
                           user_agent="Arc for Kodi/%s" % ADDON_VERSION)
-        self.artwork = ArtworkProxy(self.api)
+        self.gui_dimensions = artwork_requests.SCREEN
+        self.artwork = ArtworkProxy(self.api, lambda: (self.profile or {}).get("id"),
+                                    Path(ensure_profile()) / "artwork.json")
 
     # MARK: - state
 
@@ -123,6 +131,19 @@ class Session(object):
     # MARK: - loading
 
     def start_proxy(self):
+        android = xbmc.getCondVisibility("System.Platform.Android")
+        limit = 0
+        if android:
+            try:
+                response = xbmc.executeJSONRPC(json.dumps({
+                    "jsonrpc": "2.0", "id": 1, "method": "Settings.GetSettingValue",
+                    "params": {"setting": "videoscreen.limitgui"},
+                }))
+                limit = json.loads(response)["result"]["value"]
+            except (KeyError, TypeError, ValueError, RuntimeError):
+                pass
+        self.gui_dimensions = artwork_requests.gui_dimensions(
+            xbmc.getInfoLabel("System.ScreenWidth"), xbmc.getInfoLabel("System.ScreenHeight"), limit, android)
         self.artwork.start()
 
     def refresh(self):
@@ -160,6 +181,6 @@ class Session(object):
     def home_rows(self):
         return homerows.resolve_home_rows(self.prefs, self.ordered_libraries())
 
-    def art(self, api_path):
-        """A Kodi-loadable URL for an Arc image path."""
-        return self.artwork.url_for(api_path)
+    def art(self, api_path, slot=None):
+        """A Kodi-loadable URL sized for its skin slot, when one is given."""
+        return self.artwork.url_for(artwork_requests.sized_url(api_path, slot, self.gui_dimensions))

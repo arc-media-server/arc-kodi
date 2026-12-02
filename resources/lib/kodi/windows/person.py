@@ -3,6 +3,7 @@ your libraries", their part in the focused title over its background, and rows o
 TV Shows and work Behind the Camera (arc/people.py). It's Home's window with its own skin: the
 header stays put, and moving along the rows changes the background and the part."""
 
+from arc import artwork
 from arc import home as homerows
 from arc import people
 
@@ -33,7 +34,7 @@ class PersonWindow(home.HomeWindow):
         self.set_label(NAME, name)
         self.set_label(INITIALS, "".join(w[:1] for w in name.split()[:2]).upper())
         if self.person.get("image"):
-            self.set_image(PHOTO, self.session.art(self.person["image"]))
+            self.set_image(PHOTO, self.session.art(self.person["image"], (220, 330)))
         person_id = self.person.get("person_id") or self.person.get("id")
         self.run_async(lambda: self.session.api.person(person_id), self._loaded)
 
@@ -49,7 +50,7 @@ class PersonWindow(home.HomeWindow):
             page = {}
         person = page.get("person") or {}
         if person.get("image"):
-            self.set_image(PHOTO, self.session.art(person["image"]))
+            self.set_image(PHOTO, self.session.art(person["image"], (220, 330)))
         count = people.title_count(page)
         bits = [person.get("known_for")] if person.get("known_for") else []
         bits.append(T(30276) if count == 1 else T(30277) % count)
@@ -78,7 +79,7 @@ class PersonWindow(home.HomeWindow):
         pos = self.list_control(self._list_id(idx)).getSelectedPosition()
         if not (0 <= pos < len(row["cards"])):
             return
-        self.set_image(home.BG_FANART, self.session.art(row["cards"][pos].get("backdrop")))
+        self.set_image(home.BG_FANART, self.session.art(row["cards"][pos].get("backdrop"), artwork.SCREEN))
         title, character, role = people.part(row["credits"][pos])
         if character:
             title += "  ·  " + T(30278) % character

@@ -8,6 +8,7 @@ import threading
 import xbmc
 import xbmcgui
 
+from arc import artwork
 from arc import home as homerows
 from arc import models
 from arc import together as wt
@@ -358,8 +359,8 @@ class HomeWindow(ArcWindow):
         if self.HERO_SPOT is not None:
             # Below the first row the hero has scrolled away and the artwork dims.
             self.setProperty("scrolled", "" if idx == self._first_row() else "true")
-        self.set_image(BG_FANART, self.session.art(card.get("backdrop")))
-        self.set_image(HERO_LOGO, self.session.art(card.get("logo")))
+        self.set_image(BG_FANART, self.session.art(card.get("backdrop"), artwork.SCREEN))
+        self.set_image(HERO_LOGO, self.session.art(card.get("logo"), (640, 0)))
         self.set_label(HERO_TITLE, "" if card.get("logo") else (item.get("series_title") or item.get("title", "")))
         self.set_label(HERO_INFO, self._hero_info(item))
         overview = item.get("overview") or ""
