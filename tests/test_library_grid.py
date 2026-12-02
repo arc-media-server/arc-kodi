@@ -92,7 +92,9 @@ def test_first_page_binds_before_requesting_letter_counts_and_facets(library):
     assert len(jobs) == 1
     work, done = jobs.pop(0)
     done(work(), None)
-    assert "letters" not in api.items.call_args.args[0]
+    params = api.items.call_args.args[0]
+    assert params["limit"] == "24"
+    assert "letters" not in params
     grid._append_grid_items.assert_called_once_with(items)
     assert len(jobs) == 2
     api.facets.assert_not_called()

@@ -106,6 +106,7 @@ class GridWindow(TabsMixin, ArcWindow):
     `tab`, one of that library's tabs (its Collections), with the tab pills."""
 
     xml = "script-arc-grid.xml"
+    first_page_size = PAGE_SIZE
 
     def __init__(self, *args, **kwargs):
         self.title = kwargs.pop("title", "")
@@ -181,7 +182,8 @@ class GridWindow(TabsMixin, ArcWindow):
             self.page_loaded(offset)
             self._show_count()
 
-        self.run_async(lambda: self.loader(offset, PAGE_SIZE), done)
+        limit = self.first_page_size if offset == 0 else PAGE_SIZE
+        self.run_async(lambda: self.loader(offset, limit), done)
 
     def _select_grid_item(self, position):
         if not self.items:
@@ -228,7 +230,7 @@ class GridWindow(TabsMixin, ArcWindow):
             return
         self.loading = True
         self.forget()
-        wanted = max(len(self.items), PAGE_SIZE)
+        wanted = max(len(self.items), self.first_page_size)
         generation = self.generation
         revision = self.session.library_grid_revision
 
@@ -237,7 +239,7 @@ class GridWindow(TabsMixin, ArcWindow):
                 return self.loader(0, PAGE_SIZE)
             items, total = [], None
             while len(items) < wanted:
-                page, total = self.loader(len(items), PAGE_SIZE)
+                page, total = self.loader(len(items), min(PAGE_SIZE, wanted - len(items)))
                 items += page
                 if not page or (total is not None and len(items) >= total):
                     break
@@ -371,6 +373,9 @@ def filter_value_name(key, value):
 
 class LibraryWindow(GridWindow):
     """A library's Browse grid with Sort and Filter, as the Apple app's (arc/browse.py)."""
+
+    # Four rows of posters are enough for the first draw and leave room to scroll while paging.
+    first_page_size = 24
 
     def __init__(self, *args, **kwargs):
         self.query = browse.LibraryQuery()
