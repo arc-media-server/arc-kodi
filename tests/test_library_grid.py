@@ -72,3 +72,36 @@ def test_reopening_library_restores_cards_and_only_refreshes_if_stale(library, s
     assert grid.refresh.call_count == int(stale)
     assert grid.run_async.call_count == int(stale)
     grid._load_more.assert_not_called()
+
+
+def test_first_page_binds_before_requesting_letter_counts_and_facets(library):
+    items = [{"id": "first"}, {"id": "second"}]
+    api = Mock()
+    api.items.side_effect = [{"items": items, "total": 2}, {"letters": [{"letter": "a", "count": 2}]}]
+    session = SimpleNamespace(api=api, library_grid_revision=0, gui_dimensions=(1920, 1080))
+    grid = library.LibraryWindow(session=session, library={"id": 1, "kind": "movies"})
+    jobs = []
+    grid.run_async = lambda work, done: jobs.append((work, done))
+    grid.set_label = Mock()
+    grid.getFocusId = Mock(return_value=library.SORT)
+    grid._append_grid_items = Mock()
+    grid._show_letters = Mock()
+
+    grid._load_more()
+    grid.set_label.assert_called_once_with(library.EMPTY, "30007")
+    assert len(jobs) == 1
+    work, done = jobs.pop(0)
+    done(work(), None)
+    assert "letters" not in api.items.call_args.args[0]
+    grid._append_grid_items.assert_called_once_with(items)
+    assert len(jobs) == 2
+    api.facets.assert_not_called()
+
+    work, done = jobs.pop(0)
+    reply = work()
+    assert api.items.call_args.args[0]["letters"] == "1"
+    assert api.items.call_args.args[0]["limit"] == "1"
+    grid.generation += 1
+    done(reply, None)
+    assert grid.letter_counts == []
+    grid._show_letters.assert_not_called()
