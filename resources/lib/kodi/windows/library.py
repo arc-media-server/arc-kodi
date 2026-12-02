@@ -475,9 +475,13 @@ class LibraryWindow(GridWindow):
         params = self.query.parameters(self.library, offset, limit)
         warm = artwork.warm_hint(self.style, self.session.gui_dimensions) if offset == 0 else None
         started = monotonic()
-        page = self.session.api.items(params, artwork_warm=warm)
-        if offset == 0:
-            log.debug("library first page response: %d ms", int((monotonic() - started) * 1000))
+        timings = {} if offset == 0 else None
+        page = self.session.api.items(params, artwork_warm=warm, timings=timings)
+        if timings:
+            log.debug("library first page response: %d ms (headers %d ms, body %d ms, JSON %d ms, "
+                      "%d bytes, request_id=%s)", round((monotonic() - started) * 1000),
+                      timings["headers_ms"], timings["body_ms"], timings["json_ms"],
+                      timings["bytes"], timings["request_id"])
         return page.get("items", []), page.get("total", 0)
 
     # MARK: - the A–Z bar

@@ -6,5 +6,6 @@ Kodi shows the existing Loading label while the page is pending. The A–Z rail 
 the current sort and filters, and a response received after a query change is discarded.
 
 Debug logging records first-page response time, first-grid bind time and A–Z request time.
-Each log includes only timings and counts, without links or credentials. These measurements
-can distinguish a slow server response from a slow Kodi bind. The device speedup is unverified.
+The first-page line splits time into waiting for HTTP headers, reading the response, and
+decoding JSON. It includes the body size and Arc's numeric request ID for matching the server
+log. These measurements can distinguish a slow server response from a slow Kodi bind. The device speedup is unverified.
