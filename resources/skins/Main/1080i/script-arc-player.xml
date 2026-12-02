@@ -22,7 +22,7 @@
       <width>1920</width>
       <height>360</height>
       <texture>arc-osd-top.png</texture>
-      <visible>String.IsEqual(Window.Property(arc.osd),1) | Window.IsVisible(seekbar)</visible>
+      <visible>Window.IsVisible(seekbar)</visible>
       <animation effect="fade" time="200">VisibleChange</animation>
     </control>
     <control type="group" id="200">
