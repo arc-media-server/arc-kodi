@@ -10,6 +10,7 @@ import time
 import xbmcgui
 
 from arc import home as homerows
+from arc import artwork
 from arc import models, settings, titlepage
 
 from ..thememusic import ThemeMusic
@@ -184,7 +185,7 @@ class DetailsWindow(ArcWindow):
 
     def _render_hero(self, item):
         art = item_art(self.session, item)
-        self.set_image(BG, art.get("fanart") or art.get("thumb"))
+        self.set_image(BG, art.get("fanart") or self.session.art(models.images(item).get("primary"), artwork.SCREEN))
         self.set_image(LOGO, art.get("clearlogo"))
         self.set_label(TITLE, "" if art.get("clearlogo") else item.get("title", ""))
         episode = episode_heading(item) if models.is_episode(item) else ""
@@ -503,7 +504,7 @@ class DetailsWindow(ArcWindow):
         lines = titlepage.wrap_lines(shown, EPISODE_ROOM, size=23)[:3]
         sub = " · ".join(x for x in sub if x)
         body = "[CR]".join(lines + (["[COLOR FFA1A1AD]%s[/COLOR]" % sub] if sub else []))
-        li = list_item(ep.get("title", ""), art={"thumb": self.session.art(thumb) if thumb else fallback}, props=props)
+        li = list_item(ep.get("title", ""), art={"thumb": self.session.art(thumb, (408, 230)) if thumb else fallback}, props=props)
         li.setProperty("body", body)
         set_progress(li, ep)
         return li
@@ -536,7 +537,7 @@ class DetailsWindow(ArcWindow):
         ctrl = self.list_control(CAST)
         ctrl.reset()
         ctrl.addItems([list_item(c.get("name", ""), c.get("character") or roles.get(c.get("role"), ""),
-                                 art={"thumb": self.session.art(c.get("image")) if c.get("image") else ""},
+                                 art={"thumb": self.session.art(c.get("image"), (220, 330)) if c.get("image") else ""},
                                  props={"initials": "".join(w[:1] for w in c.get("name", "").split()[:2]).upper()})
                        for c in self.cast])
 
@@ -544,7 +545,7 @@ class DetailsWindow(ArcWindow):
         ctrl = self.list_control(COLLECTIONS)
         ctrl.reset()
         ctrl.addItems([list_item(c.get("title", ""), art={"thumb": self.session.art(
-            "/api/collections/%s/images/primary" % c["id"])}) for c in self.collections])
+            "/api/collections/%s/images/primary" % c["id"], artwork.POSTER)}) for c in self.collections])
 
         self.extras = [e for e in item.get("extras") or [] if e.get("stream_url")]
         kinds = {"trailer": T(30173), "behind_the_scenes": T(30174), "featurette": T(30174)}

@@ -689,7 +689,7 @@ class PlayerControls(xbmcgui.WindowXMLDialog):
         badges = "   ".join(models.quality_badges(item))
         method = (self.pb.plan or {}).get("method")
         try:
-            self.getControl(INFO_IMAGE).setImage(self.pb.session.art(picture) if picture else "")
+            self.getControl(INFO_IMAGE).setImage(self.pb.session.art(picture, (480, 270)) if picture else "")
             self._label(INFO_TITLE, item.get("title", ""))
             self._label(INFO_LINE, item.get("series_title", "") if episode else "")
             overview = item.get("overview") or ""
@@ -721,7 +721,7 @@ class PlayerControls(xbmcgui.WindowXMLDialog):
             for c in self._cast:
                 li = xbmcgui.ListItem(c.get("name", ""), c.get("character") or "")
                 if c.get("image"):
-                    li.setArt({"thumb": self.pb.session.art(c["image"])})
+                    li.setArt({"thumb": self.pb.session.art(c["image"], (180, 270))})
                 li.setProperty("initials", search.initials(c.get("name")))
                 items.append(li)
             ctrl.addItems(items)

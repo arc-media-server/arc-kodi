@@ -56,7 +56,7 @@ def test_authenticated_loopback_theme_delivery(monkeypatch):
     spec.loader.exec_module(module)
     api = SimpleNamespace(base_url="http://127.0.0.1:%d" % upstream.server_port,
                           authorization={"Authorization": "Bearer scratch-only"})
-    proxy = module.ArtworkProxy(api)
+    proxy = module.ArtworkProxy(api, profile_id=lambda: "fixture")
     proxy.start()
     try:
         for _ in range(2):

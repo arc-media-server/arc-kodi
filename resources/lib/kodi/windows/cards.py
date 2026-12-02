@@ -1,6 +1,7 @@
 """Turning Arc items and cards into Kodi ListItems, with artwork fetched through the proxy. Shared
 by Home, the library grid, More Like This and search."""
 
+from arc import artwork
 from arc import home as homerows
 from arc import models
 
@@ -8,13 +9,17 @@ from ..compat import T, episode_code
 from .base import list_item
 
 
+_CARD_SLOTS = {homerows.POSTER: artwork.POSTER, homerows.THUMB: artwork.THUMB, homerows.BACKDROP: artwork.BACKDROP}
+
+
 def item_art(session, item):
     img = models.images(item)
     return {
-        "poster": session.art(img.get("series_primary") if models.is_episode(item) else img.get("primary")),
-        "thumb": session.art(img.get("backdrop") or img.get("primary")),
-        "fanart": session.art(img.get("backdrop_full") or img.get("backdrop") or img.get("series_backdrop")),
-        "clearlogo": session.art(img.get("logo") or img.get("series_logo")),
+        "poster": session.art(img.get("series_primary") if models.is_episode(item) else img.get("primary"), artwork.POSTER),
+        "thumb": session.art(img.get("backdrop") or img.get("primary"), artwork.THUMB),
+        "fanart": session.art(img.get("backdrop_full") or img.get("backdrop") or img.get("series_backdrop"),
+                              artwork.SCREEN),
+        "clearlogo": session.art(img.get("logo") or img.get("series_logo"), (640, 0)),
     }
 
 
@@ -24,8 +29,10 @@ def card_list_item(session, card, style, season_posters=False):
     if models.spoiler_hidden(session.prefs, item):
         card = homerows.without_spoilers(card)
     picture = homerows.card_art(card, style, season_posters)
-    art = {"thumb": session.art(picture), "poster": session.art(card.get("poster")),
-           "fanart": session.art(card.get("backdrop")), "clearlogo": session.art(card.get("logo"))}
+    art = {"thumb": session.art(picture, _CARD_SLOTS.get(style, artwork.POSTER)),
+           "poster": session.art(card.get("poster"), artwork.POSTER),
+           "fanart": session.art(card.get("backdrop"), artwork.SCREEN),
+           "clearlogo": session.art(card.get("logo"), (320, 0))}
     label = card.get("label") or homerows.card_title(item)
     sub = card["subtitle"] if card.get("subtitle") is not None else _subtitle(card)
     props = {

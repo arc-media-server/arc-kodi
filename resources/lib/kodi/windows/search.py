@@ -143,15 +143,15 @@ class SearchWindow(ArcWindow):
         if kind == "people":
             image = entry.get("image")
             return list_item(entry.get("name", ""), search.known_for(entry),
-                             art={"thumb": self.session.art(image) if image else ""},
+                             art={"thumb": self.session.art(image, (220, 330)) if image else ""},
                              props={"initials": search.initials(entry.get("name"))})
         if kind == "genres":
             return list_item(entry.get("name", ""), entry.get("library_name") or "")
         if kind == "collections":
             count = entry.get("count") or len(entry.get("item_ids") or [])
             return list_item(entry.get("title", ""), T(30320) % count if count else "",
-                             art={"poster": self.session.art(search.collection_image(entry)),
-                                  "thumb": self.session.art(search.collection_image(entry))})
+                             art={"poster": self.session.art(search.collection_image(entry), (244, 366)),
+                                  "thumb": self.session.art(search.collection_image(entry), (244, 366))})
         return item_list_item(self.session, entry, style)
 
     def _selected(self, list_id):
