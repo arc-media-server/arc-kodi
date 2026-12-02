@@ -87,3 +87,35 @@ def test_edit_retries_once_after_a_conflict():
     assert q.revision == 6 and state["n"] == 2
     assert [eid for eid, _ in q.upcoming()] == ["e1", "e3"]
     assert q.editable("e3") == {"earlier": True, "later": False, "remove": True}
+
+
+
+def test_stopping_at_the_last_queue_entry_clears_the_queue():
+    api, server = make({("DELETE", "play-queues/q1"): (204, None)})
+    q = PlayQueue(api, queue(E, "e3", revision=3))
+    q.discard_on_stop()
+    assert server.requests[-1]["method"] == "DELETE"
+    assert server.requests[-1]["query"] == {"revision": "3"}
+
+
+def test_stopping_preserves_upcoming_entries():
+    api, server = make({})
+    q = PlayQueue(api, queue(E, "e1"))
+    assert q.has_current_item("a") and not q.has_current_item("c")
+    assert not q.editable("e1")["remove"]
+    q.discard_on_stop()
+    assert server.requests == []
+
+
+def test_stopping_does_not_retry_a_delete_after_the_queue_was_edited():
+    api, server = make({("DELETE", "play-queues/q1"): (409, {"error": "changed"})})
+    PlayQueue(api, queue(E[:1], "e1")).discard_on_stop()
+    assert [req["method"] for req in server.requests] == ["DELETE"]
+
+
+def test_a_lone_current_entry_can_be_removed_through_the_queue_menu():
+    api, server = make({("DELETE", "play-queues/q1"): (204, None)})
+    q = PlayQueue(api, queue(E[:1], "e1"))
+    assert q.editable("e1") == {"earlier": False, "later": False, "remove": True}
+    q.remove("e1")
+    assert server.requests[-1]["method"] == "DELETE"

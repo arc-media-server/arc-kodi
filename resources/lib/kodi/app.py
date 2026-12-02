@@ -693,14 +693,15 @@ class App(object):
         if self.playback is not None:
             self.playback.stop()
         if queue is None and not together and self.session.queues_available and models.playable(item):
-            # Playing a title starts a new queue of it, as the web player and the other TV apps:
-            # Play Next and Add to Queue then add after it, and Auto-Play's next episode joins it.
+            # Resume a real queue when this is its current title. Ordinary playback never
+            # creates a queue or replaces a different queue that the viewer is saving for later.
             from arc.queues import PlayQueue
             try:
-                queue = PlayQueue.create(self.session.api, item_ids=[item.get("id")])
+                current = PlayQueue.current(self.session.api)
+                if current is not None and current.has_current_item(item.get("id")):
+                    queue = current
             except Exception as e:
-                log.warning("starting a play queue failed: %s", type(e).__name__)
-                queue = None
+                log.debug("play queue unavailable at playback start: %s", type(e).__name__)
 
         def finished():
             if self.playback is pb:

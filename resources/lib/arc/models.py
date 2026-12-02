@@ -43,10 +43,8 @@ def duration_ms(item):
 
 def resume_ms(item):
     """A resume point, if the profile is part-way through."""
-    ud = user_data(item)
-    if ud.get("played"):
-        return 0
-    return int(ud.get("position_ms") or 0)
+    # Arc clears position_ms at completion, but keeps played during a later rewatch.
+    return int(user_data(item).get("position_ms") or 0)
 
 
 def watched(item):
