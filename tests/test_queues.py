@@ -87,3 +87,25 @@ def test_edit_retries_once_after_a_conflict():
     assert q.revision == 6 and state["n"] == 2
     assert [eid for eid, _ in q.upcoming()] == ["e1", "e3"]
     assert q.editable("e3") == {"earlier": True, "later": False, "remove": True}
+
+
+def test_stopping_a_standalone_title_deletes_its_implicit_queue():
+    api, server = make({("POST", "play-queues"): (201, queue(E[:1], "e1", revision=3)),
+                        ("DELETE", "play-queues/q1"): (204, None)})
+    q = PlayQueue.create(api, item_ids=["a"], transient=True)
+    q.discard_on_stop()
+    assert server.requests[-1]["method"] == "DELETE"
+    assert server.requests[-1]["query"] == {"revision": "3"}
+
+
+def test_stopping_preserves_explicit_queues_and_upcoming_entries():
+    api, server = make({})
+    PlayQueue(api, queue(E[:1], "e1")).discard_on_stop()
+    PlayQueue(api, queue(E, "e1"), transient=True).discard_on_stop()
+    assert server.requests == []
+
+
+def test_stopping_does_not_retry_a_delete_after_the_queue_was_edited():
+    api, server = make({("DELETE", "play-queues/q1"): (409, {"error": "changed"})})
+    PlayQueue(api, queue(E[:1], "e1"), transient=True).discard_on_stop()
+    assert [req["method"] for req in server.requests] == ["DELETE"]

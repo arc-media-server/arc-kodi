@@ -30,8 +30,9 @@ def moved(order, protected, entry_id, step):
 
 
 class PlayQueue(object):
-    def __init__(self, api, data):
+    def __init__(self, api, data, transient=False):
         self.api = api
+        self.transient = transient
         self._set(data)
 
     def _set(self, data):
@@ -42,7 +43,7 @@ class PlayQueue(object):
         self.entries = data.get("entries") or []
 
     @classmethod
-    def create(cls, api, item_ids=None, playlist_id=None, shuffle=False):
+    def create(cls, api, item_ids=None, playlist_id=None, shuffle=False, transient=False):
         body = {"playlist_id": playlist_id} if playlist_id else {"item_ids": list(item_ids or [])}
         try:
             data = api.send("POST", "play-queues", body, route="play-queues")
@@ -53,7 +54,7 @@ class PlayQueue(object):
             old = api.get("play-queues/current", route="play-queues/{id}") or {}
             body = dict(body, replace_id=old.get("id"), revision=old.get("revision", 0))
             data = api.send("POST", "play-queues", body, route="play-queues")
-        queue = cls(api, data)
+        queue = cls(api, data, transient=transient)
         if shuffle and len(queue.entries) > 1:
             queue._patch({"operation": "shuffle"})
         return queue
@@ -83,6 +84,17 @@ class PlayQueue(object):
     def delete(self):
         self.api.send("DELETE", "play-queues/%s?revision=%d" % (self.id, self.revision), None,
                       route="play-queues/{id}")
+
+    def discard_on_stop(self):
+        """Remove just the automatic queue for a single title started directly."""
+        if not self.transient or not self.id or len(self.entries) != 1:
+            return
+        try:
+            # Keep the revision check: a stale single-entry snapshot may now have queued titles.
+            self.delete()
+        except APIError as e:
+            if e.status not in (404, 409, 410):
+                raise
 
     def add(self, item_ids, next_=False):
         """Play Next (`next_`) or Add to Queue: the titles (a show adds its episodes)."""

@@ -266,7 +266,7 @@
               <width>44</width>
               <height>44</height>
               <texture>arc-tick.png</texture>
-              <visible>String.IsEqual(ListItem.Property(watched),true)</visible>
+              <visible>String.IsEqual(ListItem.Property(watched),true) + String.IsEmpty(ListItem.Property(progress))</visible>
             </control>
             <control type="group">
               <visible>!String.IsEmpty(ListItem.Property(unwatched)) + !String.IsEqual(ListItem.Property(watched),true)</visible>
@@ -384,7 +384,7 @@
               <width>44</width>
               <height>44</height>
               <texture>arc-tick.png</texture>
-              <visible>String.IsEqual(ListItem.Property(watched),true)</visible>
+              <visible>String.IsEqual(ListItem.Property(watched),true) + String.IsEmpty(ListItem.Property(progress))</visible>
             </control>
             <control type="group">
               <visible>!String.IsEmpty(ListItem.Property(unwatched)) + !String.IsEqual(ListItem.Property(watched),true)</visible>
@@ -544,7 +544,7 @@
               <width>44</width>
               <height>44</height>
               <texture>arc-tick.png</texture>
-              <visible>String.IsEqual(ListItem.Property(watched),true)</visible>
+              <visible>String.IsEqual(ListItem.Property(watched),true) + String.IsEmpty(ListItem.Property(progress))</visible>
             </control>
             <control type="group">
               <visible>!String.IsEmpty(ListItem.Property(unwatched)) + !String.IsEqual(ListItem.Property(watched),true)</visible>
@@ -678,7 +678,7 @@
               <width>44</width>
               <height>44</height>
               <texture>arc-tick.png</texture>
-              <visible>String.IsEqual(ListItem.Property(watched),true)</visible>
+              <visible>String.IsEqual(ListItem.Property(watched),true) + String.IsEmpty(ListItem.Property(progress))</visible>
             </control>
             <control type="group">
               <visible>!String.IsEmpty(ListItem.Property(unwatched)) + !String.IsEqual(ListItem.Property(watched),true)</visible>
@@ -822,7 +822,7 @@
               <width>44</width>
               <height>44</height>
               <texture>arc-tick.png</texture>
-              <visible>String.IsEqual(ListItem.Property(watched),true)</visible>
+              <visible>String.IsEqual(ListItem.Property(watched),true) + String.IsEmpty(ListItem.Property(progress))</visible>
             </control>
             <control type="group">
               <visible>!String.IsEmpty(ListItem.Property(unwatched)) + !String.IsEqual(ListItem.Property(watched),true)</visible>
@@ -940,7 +940,7 @@
               <width>44</width>
               <height>44</height>
               <texture>arc-tick.png</texture>
-              <visible>String.IsEqual(ListItem.Property(watched),true)</visible>
+              <visible>String.IsEqual(ListItem.Property(watched),true) + String.IsEmpty(ListItem.Property(progress))</visible>
             </control>
             <control type="group">
               <visible>!String.IsEmpty(ListItem.Property(unwatched)) + !String.IsEqual(ListItem.Property(watched),true)</visible>

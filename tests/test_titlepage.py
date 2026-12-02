@@ -247,3 +247,14 @@ def test_hero_layout_sits_low_on_the_screen():
     assert cut["more"] + 32 + 16 == cut["meta"] and cut["block"] < show["block"]
     bare = titlepage.hero_layout(False, rating_row=False, overview_lines=0, meta_row=False)
     assert "overview" not in bare and bare["logo"] + 240 + 32 == bare["block"]
+
+
+def test_partial_rewatch_keeps_watch_history_and_shows_current_progress():
+    from arc import home, menus, models
+
+    movie = {"id": "m", "kind": "movie", "runtime_min": 100,
+             "user_data": {"played": True, "position_ms": 1_200_000}}
+    assert models.watched(movie)
+    assert home.card(movie)["progress"] == 0.2
+    assert titlepage.play_action(movie) == ("resume", movie, 1_200_000)
+    assert menus.card_actions(movie, continue_row=True)[:3] == ["resume", "from_start", "unwatched"]

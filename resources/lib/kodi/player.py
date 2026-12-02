@@ -754,7 +754,7 @@ class Playback(object):
             self._finish()
 
     def _end_queue(self):
-        """A queue played to its end is deleted (Back keeps it, for Home's Queue row)."""
+        """A queue played to its end is deleted."""
         if self.queue is None or not self._ended_naturally:
             return
         try:
@@ -798,7 +798,7 @@ class Playback(object):
             if nxt is not None and nxt.get("id") == episode.get("id"):
                 self.queue.advance()
             else:
-                self.queue = PlayQueue.create(self.api, item_ids=[episode.get("id")])
+                self.queue = PlayQueue.create(self.api, item_ids=[episode.get("id")], transient=True)
         except Exception as e:
             log.warning("play queue didn't follow the episode: %s", type(e).__name__)
             self.queue = None
@@ -834,7 +834,14 @@ class Playback(object):
         self._finish()
 
     def _finish(self):
+        if self.done:
+            return
         self.done = True
+        if self.queue is not None and not self._ended_naturally:
+            try:
+                self.queue.discard_on_stop()
+            except Exception as e:
+                log.debug("stopped playback queue not cleared: %s", type(e).__name__)
         if self.controls is not None:
             try:
                 self.controls.finish()

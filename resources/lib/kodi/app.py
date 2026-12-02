@@ -692,7 +692,7 @@ class App(object):
             # Play Next and Add to Queue then add after it, and Auto-Play's next episode joins it.
             from arc.queues import PlayQueue
             try:
-                queue = PlayQueue.create(self.session.api, item_ids=[item.get("id")])
+                queue = PlayQueue.create(self.session.api, item_ids=[item.get("id")], transient=True)
             except Exception as e:
                 log.warning("starting a play queue failed: %s", type(e).__name__)
                 queue = None
