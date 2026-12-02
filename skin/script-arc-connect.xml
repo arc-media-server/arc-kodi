@@ -82,11 +82,17 @@
         <label>$ADDON[script.arc 30561]</label>
       </control>
       <control type="button" id="101">
-        <onup>104</onup>
+        <onup>104</onup><onright>106</onright>
         <ondown>100</ondown>
         <include content="PrimaryButton"><param name="width" value="800"/></include>
         <top>600</top>
         <label>$ADDON[script.arc 30024]</label>
+      </control>
+      <control type="button" id="106">
+        <onleft>101</onleft><onup>104</onup><ondown>100</ondown>
+        <include content="PrimaryButton"><param name="width" value="392"/></include>
+        <left>408</left><top>600</top>
+        <label>$ADDON[script.arc 30639]</label>
       </control>
       <control type="label" id="102">
         <left>0</left><top>690</top><width>800</width><height>80</height>

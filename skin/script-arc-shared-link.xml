@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<window>
+  <defaultcontrol>103</defaultcontrol>
+  <controls>
+    <include>PageBackground</include>
+    <control type="group">
+      <left>520</left><top>200</top><width>880</width>
+      <control type="image">
+        <left>350</left><top>0</top><width>180</width><height>120</height>
+        <texture>arc-logo-stacked.png</texture><aspectratio>keep</aspectratio>
+      </control>
+      <control type="label">
+        <left>0</left><top>150</top><width>880</width><height>70</height>
+        <font>arc-title</font><textcolor>fg</textcolor><align>center</align>
+        <label>$ADDON[script.arc 30639]</label>
+      </control>
+      <control type="label" id="100">
+        <left>0</left><top>255</top><width>880</width><height>75</height>
+        <font>arc-title</font><textcolor>fg</textcolor><align>center</align>
+      </control>
+      <control type="textbox" id="101">
+        <left>30</left><top>360</top><width>820</width><height>126</height>
+        <font>arc-body</font><textcolor>muted</textcolor><align>center</align>
+      </control>
+      <control type="button" id="102">
+        <include content="PrimaryButton"><param name="width" value="390"/></include>
+        <left>40</left><top>520</top><onright>103</onright>
+      </control>
+      <control type="button" id="103">
+        <include content="PrimaryButton"><param name="width" value="390"/></include>
+        <left>450</left><top>520</top><onleft>102</onleft>
+        <label>$ADDON[script.arc 30001]</label>
+      </control>
+    </control>
+  </controls>
+</window>

@@ -128,7 +128,12 @@ class App(object):
     def _ensure_signed_in(self):
         while not self.session.signed_in:
             if not self.session.base_url:
-                if signin.ConnectWindow.open(self.session) != "connected":
+                result = signin.ConnectWindow.open(self.session)
+                if result == "shared_link":
+                    if signin.SharedLinkWindow.open(self.session) == "signed_in":
+                        return True
+                    continue
+                if result != "connected":
                     return False
             result = signin.SignInWindow.open(self.session)
             if result == "change_server":

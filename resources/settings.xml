@@ -19,5 +19,13 @@
         </setting>
       </group>
     </category>
+    <category id="linking" label="30639">
+      <group id="1">
+        <setting id="shared_link_pilot" type="boolean" label="30646">
+          <level>0</level><default>false</default>
+          <control type="toggle"/>
+        </setting>
+      </group>
+    </category>
   </section>
 </settings>

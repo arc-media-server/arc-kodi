@@ -156,6 +156,7 @@
       </control>
       <control type="button" id="101">
         <onup>104</onup>
+        <onright>106</onright>
         <ondown>100</ondown>
         <width>800</width>
         <height>76</height>
@@ -169,6 +170,24 @@
         <align>center</align>
         <top>600</top>
         <label>$ADDON[script.arc 30024]</label>
+      </control>
+      <control type="button" id="106">
+        <onleft>101</onleft>
+        <onup>104</onup>
+        <ondown>100</ondown>
+        <width>392</width>
+        <height>76</height>
+        <font>font13</font>
+        <textcolor>FFF5F5F7</textcolor>
+        <focusedcolor>FF000000</focusedcolor>
+        <disabledcolor>FF6B6B78</disabledcolor>
+        <texturefocus border="38">arc-pill-white.png</texturefocus>
+        <texturenofocus border="38">arc-pill-surface.png</texturenofocus>
+        <aligny>center</aligny>
+        <align>center</align>
+        <left>408</left>
+        <top>600</top>
+        <label>$ADDON[script.arc 30639]</label>
       </control>
       <control type="label" id="102">
         <left>0</left>

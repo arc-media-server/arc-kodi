@@ -10,9 +10,10 @@ import xbmcgui
 from arc.api import ArcAPI, APIError, Unreachable, normalise_address
 from arc.discovery import DiscoveryState, scan
 from arc.titlepage import plain_width
+from arc.shared_link import SharedLink, STAGING_ORIGIN, openssl_path
 
 from .. import toast
-from ..compat import T
+from ..compat import ADDON, T
 from ..log import log
 from . import keyboard
 from . import menu
@@ -40,6 +41,7 @@ class ConnectWindow(ArcWindow):
     STATUS = 102
     # Server discovery
     SERVERS, SEARCH, DISCOVERY_STATUS = 103, 104, 105
+    SHARED_LINK = 106
 
     def __init__(self, *args, **kwargs):
         ArcWindow.__init__(self, *args, **kwargs)
@@ -47,6 +49,10 @@ class ConnectWindow(ArcWindow):
         self._discovery = DiscoveryState()
 
     def on_init(self):
+        shared = ADDON.getSettingBool("shared_link_pilot") and bool(openssl_path())
+        self.set_visible(self.SHARED_LINK, shared)
+        if shared:
+            self.getControl(self.CONNECT).setWidth(392)
         self.focus_id(self.ADDRESS)
         self._search()
 
@@ -62,6 +68,9 @@ class ConnectWindow(ArcWindow):
                 self.address = self._discovery.found[pos]["address"]
                 self.set_label(self.ADDRESS, self.address)
                 self._connect()
+        elif control_id == self.SHARED_LINK:
+            self.result = "shared_link"
+            self.close()
         elif control_id == self.CONNECT:
             if self.address or self._type_address():
                 self._connect()
@@ -147,6 +156,96 @@ class ConnectWindow(ArcWindow):
         self.session.set_server(base, name)
         self.result = "connected"
         self.close()
+
+
+class SharedLinkWindow(ArcWindow):
+    """Link through staging before the add-on knows the server address."""
+
+    xml = "script-arc-shared-link.xml"
+    CODE, STATUS, ACTION, CANCEL = 100, 101, 102, 103
+
+    def on_init(self):
+        self.stop = threading.Event()
+        self.client = SharedLink(STAGING_ORIGIN, openssl_path())
+        self._begin()
+
+    def _begin(self):
+        self.phase = "busy"
+        self.set_visible(self.ACTION, False)
+        self.focus_id(self.CANCEL)
+        self.set_label(self.CODE, "")
+        self.set_text(self.STATUS, T(30640))
+        self.run_async(self.client.start, self._started)
+
+    def _started(self, result, error):
+        if error:
+            self._failed(T(30644))
+            return
+        self.key, self.pairing = result
+        self.set_label(self.CODE, self.pairing["code"])
+        self.set_text(self.STATUS, T(30641))
+        self.run_async(self._poll, self._offered)
+
+    def _poll(self):
+        deadline = time.monotonic() + self.pairing["expires_in"]
+        interval = self.pairing["interval"]
+        while time.monotonic() < deadline:
+            if self.stop.wait(min(interval, max(0, deadline - time.monotonic()))) or time.monotonic() >= deadline:
+                break
+            status, result = self.client.poll(self.pairing)
+            if status in (200, 404):
+                return result
+            if status in (429, 503):
+                interval = min(60, interval * 2)
+        return None
+
+    def _offered(self, result, error):
+        if error or not result:
+            self._failed(T(30644) if error else T(30643))
+            return
+        self.origin, self.offer = result
+        self.phase = "offered"
+        self.set_label(self.CODE, "")
+        self.set_text(self.STATUS, T(30642) % self.origin)
+        self.set_label(self.ACTION, T(30645))
+        self.set_visible(self.ACTION, True)
+        self.focus_id(self.ACTION)
+
+    def _failed(self, message):
+        self.phase = "retry"
+        self.set_label(self.CODE, "")
+        self.set_text(self.STATUS, message)
+        self.set_label(self.ACTION, T(30045))
+        self.set_visible(self.ACTION, True)
+        self.focus_id(self.ACTION)
+
+    def on_click(self, control_id):
+        if control_id == self.CANCEL:
+            self.close()
+        elif control_id == self.ACTION and self.phase == "retry":
+            self._begin()
+        elif control_id == self.ACTION and self.phase == "offered":
+            self.phase = "busy"
+            self.set_visible(self.ACTION, False)
+            self.set_text(self.STATUS, T(30025))
+            self.run_async(lambda: self.client.claim(self.key, self.pairing, self.origin, self.offer), self._claimed)
+
+    def _claimed(self, result, error):
+        if error:
+            self._failed(T(30644))
+            return
+        token, auth = result
+        self.session.clear_sign_in()
+        self.session.set_server(self.origin)
+        self.session.set_token(token)
+        if auth.get("friend") and auth.get("profile"):
+            self.session.set_profile(auth["profile"])
+        self.result = "signed_in"
+        self.close()
+
+    def close(self):
+        self.stop.set()
+        ArcWindow.close(self)
 
 
 class UnavailableWindow(ArcWindow):
