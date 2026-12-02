@@ -1,6 +1,6 @@
-"""Arc's play queues (POST/PATCH /play-queues), as the Android and Apple apps': playing a title
-starts a queue of it; Play All and Shuffle make one from a collection's or a playlist's titles (a
-show expands to its episodes); Play Next and Add to Queue add to it; Home's Queue row shows it and
+"""Arc's play queues (POST/PATCH /play-queues). Playing a title on its own uses Continue Watching.
+Play All and Shuffle make a queue from a collection or playlist (a show expands to its episodes).
+Play Next and Add to Queue add to it. Home's Queue row shows it and
 arranges it (Move Earlier, Move Later, Remove from Queue). The player asks it for the next title
 as each one ends. Only this device and profile see the queue; changing it never controls a
 player, so the add-on plays each title itself. Plain Python, tested against the stand-in server."""
@@ -30,9 +30,8 @@ def moved(order, protected, entry_id, step):
 
 
 class PlayQueue(object):
-    def __init__(self, api, data, transient=False):
+    def __init__(self, api, data):
         self.api = api
-        self.transient = transient
         self._set(data)
 
     def _set(self, data):
@@ -43,7 +42,7 @@ class PlayQueue(object):
         self.entries = data.get("entries") or []
 
     @classmethod
-    def create(cls, api, item_ids=None, playlist_id=None, shuffle=False, transient=False):
+    def create(cls, api, item_ids=None, playlist_id=None, shuffle=False):
         body = {"playlist_id": playlist_id} if playlist_id else {"item_ids": list(item_ids or [])}
         try:
             data = api.send("POST", "play-queues", body, route="play-queues")
@@ -54,7 +53,7 @@ class PlayQueue(object):
             old = api.get("play-queues/current", route="play-queues/{id}") or {}
             body = dict(body, replace_id=old.get("id"), revision=old.get("revision", 0))
             data = api.send("POST", "play-queues", body, route="play-queues")
-        queue = cls(api, data, transient=transient)
+        queue = cls(api, data)
         if shuffle and len(queue.entries) > 1:
             queue._patch({"operation": "shuffle"})
         return queue
@@ -86,11 +85,11 @@ class PlayQueue(object):
                       route="play-queues/{id}")
 
     def discard_on_stop(self):
-        """Remove just the automatic queue for a single title started directly."""
-        if not self.transient or not self.id or len(self.entries) != 1:
+        """Clear a queue once its last entry has been played, retaining future entries."""
+        if not self.id or not self._at_last_entry():
             return
         try:
-            # Keep the revision check: a stale single-entry snapshot may now have queued titles.
+            # Keep the revision check: someone may have added another title meanwhile.
             self.delete()
         except APIError as e:
             if e.status not in (404, 409, 410):
@@ -105,7 +104,13 @@ class PlayQueue(object):
             self._patch({"operation": "select", "entry_id": entry_id})
 
     def remove(self, entry_id):
-        self._patch({"operation": "remove", "entry_ids": [entry_id]})
+        if entry_id == self.current and self._at_last_entry():
+            self.delete()
+        else:
+            self._patch({"operation": "remove", "entry_ids": [entry_id]})
+
+    def _at_last_entry(self):
+        return bool(self.entries and self.current and self.entries[-1].get("id") == self.current)
 
     def move(self, entry_id, step):
         """Move Earlier (-1) or Later (+1) among the titles after the one playing."""
@@ -114,12 +119,13 @@ class PlayQueue(object):
             self._patch({"operation": "reorder", "entry_ids": order})
 
     def editable(self, entry_id):
-        """Which of earlier/later/remove an entry offers: none for the one playing or before it."""
+        """Which of earlier/later/remove an entry offers. The last current entry can clear the queue."""
         ids = [e.get("id") for e in self.entries]
         protected = self._index() + 1
         return {"earlier": moved(ids, protected, entry_id, -1) is not None,
                 "later": moved(ids, protected, entry_id, 1) is not None,
-                "remove": entry_id in ids and ids.index(entry_id) >= protected}
+                "remove": entry_id in ids and (ids.index(entry_id) >= protected
+                                              or (entry_id == self.current and self._at_last_entry()))}
 
     def upcoming(self):
         """Home's Queue row: the current entry and those after it that can be played, as
@@ -132,6 +138,10 @@ class PlayQueue(object):
             if e.get("id") == self.current:
                 return i
         return -1
+
+    def has_current_item(self, item_id):
+        index = self._index()
+        return index >= 0 and (self.entries[index].get("item") or {}).get("id") == item_id
 
     def current_item(self):
         """The title to play now: the current entry, or the first one Arc can play."""

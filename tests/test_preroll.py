@@ -214,3 +214,22 @@ def test_queue_advancement_does_not_fetch_or_start_prerolls(monkeypatch):
     pb._open_player.assert_called_once()
     pb.start.assert_not_called()
     pb.api.preroll.assert_not_called()
+
+
+def test_explicit_stop_wins_over_a_stream_replacement(monkeypatch):
+    module = load_player(monkeypatch)
+    pb = module.Playback.__new__(module.Playback)
+    pb._stop = threading.Event()
+    pb._stop.set()
+    pb._preroll_index = -1
+    pb.preroll_active = pb.preroll_pending = False
+    pb._switching = True
+    pb.position_ms = Mock(return_value=90000)
+    pb._report = Mock()
+    pb._release_session = Mock()
+    pb._end_queue = Mock()
+    pb._finish = Mock()
+    pb.on_ended(finished=False)
+    pb._report.assert_called_once_with("stopped")
+    assert not pb._ended_naturally
+    pb._finish.assert_called_once()

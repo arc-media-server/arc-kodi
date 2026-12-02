@@ -481,8 +481,9 @@ class Playback(object):
                     log.warning("pre-roll stopped before completion; moving on")
                 self.advance_preroll()
             return
-        if self._switching:
+        if self._switching and not self._stop.is_set():
             return
+        finished = finished and not self._stop.is_set()
         position = self.position_ms()
         if finished and playback.converted(self.plan) and self.duration_ms > 0 \
                 and position < self.duration_ms - 30000 and self._early_ends < 3:
@@ -788,17 +789,15 @@ class Playback(object):
             self._finish()
 
     def _queue_switch(self, episode):
-        """Another episode chosen in the player: the queue moves on if it's the queue's next one;
-        otherwise it's a title played by choice, so it starts a new queue, as on Android."""
+        """Follow the queue's next episode. A different selection plays outside the queue."""
         if self.queue is None:
             return
-        from arc.queues import PlayQueue
         nxt = self.queue.peek_next()
         try:
             if nxt is not None and nxt.get("id") == episode.get("id"):
                 self.queue.advance()
             else:
-                self.queue = PlayQueue.create(self.api, item_ids=[episode.get("id")], transient=True)
+                self.queue = None
         except Exception as e:
             log.warning("play queue didn't follow the episode: %s", type(e).__name__)
             self.queue = None
@@ -822,6 +821,7 @@ class Playback(object):
             self._started = False
             self._stop.clear()
             if self._request(resume_ms):
+                self._ended_naturally = False
                 self._switching = True
                 self._open_player()
                 threading.Thread(target=self._progress_loop, daemon=True).start()
@@ -837,7 +837,7 @@ class Playback(object):
         if self.done:
             return
         self.done = True
-        if self.queue is not None and not self._ended_naturally:
+        if self.queue is not None and self._started and not self._ended_naturally:
             try:
                 self.queue.discard_on_stop()
             except Exception as e:
