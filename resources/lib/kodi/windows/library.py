@@ -125,7 +125,7 @@ class GridWindow(TabsMixin, ArcWindow):
         ArcWindow.__init__(self, *args, **kwargs)
         self.items = []
         self.total = None
-        self.offset = 0
+        self.start = self.offset = 0
         self.generation = 0
         self.loaded_revision = None
         self.loading = False
@@ -143,7 +143,7 @@ class GridWindow(TabsMixin, ArcWindow):
         self._load_more()
 
     def _load_more(self):
-        if self.loading or (self.total is not None and len(self.items) >= self.total):
+        if self.loading or (self.total is not None and self.offset >= self.total):
             return
         self.loading = True
         offset, generation = self.offset, self.generation
@@ -239,16 +239,24 @@ class GridWindow(TabsMixin, ArcWindow):
         generation = self.generation
         revision = self.session.library_grid_revision
 
+        start = self.start
+
         def work():
             if not self.paged:
-                return self.loader(0, PAGE_SIZE)
+                items, total = self.loader(0, PAGE_SIZE)
+                return items, total, 0
             items, total = [], None
             while len(items) < wanted:
-                page, total = self.loader(len(items), min(PAGE_SIZE, wanted - len(items)))
+                offset = start + len(items)
+                page, total = self.loader(offset, min(PAGE_SIZE, wanted - len(items)))
                 items += page
-                if not page or (total is not None and len(items) >= total):
+                if not page or (total is not None and start + len(items) >= total):
                     break
-            return items, total
+            if start and not items:
+                # The catalogue may have shrunk past the current window.
+                items, total = self.loader(0, self.first_page_size)
+                return items, total, 0
+            return items, total, start
 
         def done(result, error):
             self.loading = False
@@ -258,7 +266,7 @@ class GridWindow(TabsMixin, ArcWindow):
             if error is not None or not result:
                 log.debug("grid refresh failed: %s", type(error).__name__ if error else "empty")
                 return
-            items, total = result
+            items, total, start = result
             self.loaded_revision = revision
             ctrl = self.list_control(GRID)
             old_ids = [it.get("id") for it in self.items]
@@ -269,30 +277,40 @@ class GridWindow(TabsMixin, ArcWindow):
                         li = ctrl.getListItem(i)
                         update_list_item(li, it)
                         set_progress(li, it)
-                self.items, self.total = items, total
+                self.start, self.items, self.total = start, items, total
+                self.offset = start + len(items)
                 self._show_count()
                 self.refreshed()
                 return
             pos = ctrl.getSelectedPosition()
             focused = old_ids[pos] if 0 <= pos < len(old_ids) else None
             had_focus = self.getFocusId() == GRID
-            self.items, self.total, self.offset = items, total, len(items)
-            cards = [self._card(it) for it in items]
-            ctrl.reset()
-            ctrl.addItems(cards)
-            if items:
-                self._select_grid_item(new_ids.index(focused) if focused in new_ids else pos)
-                self.set_label(EMPTY, "")
-                if had_focus:
-                    # Kodi drops the focus from a list while it's emptied and refilled.
-                    self.focus_when_visible(GRID)
-            else:
-                self._show_empty()
-            self._show_count()
+            self._replace_grid(start, items, total, new_ids.index(focused) if focused in new_ids else pos)
+            if items and had_focus:
+                # Kodi drops focus when a list is emptied and refilled.
+                self.focus_when_visible(GRID)
             log.debug("grid redrawn: %d titles", len(items))
             self.refreshed()
 
         self.run_async(work, done)
+
+    def _replace_grid(self, start, items, total, position):
+        if start != self.start:
+            self._focus_memory.rows = {
+                key: position for key, position in self._focus_memory.rows.items() if key[0] != GRID
+            }
+        self.start, self.items, self.total = start, items, total
+        self.offset = start + len(items)
+        cards = [self._card(it) for it in items]
+        ctrl = self.list_control(GRID)
+        ctrl.reset()
+        ctrl.addItems(cards)
+        if items:
+            self._select_grid_item(position)
+            self.set_label(EMPTY, "")
+        else:
+            self._show_empty()
+        self._show_count()
 
     def _show_empty(self):
         self.set_label(EMPTY, T(30106))
@@ -309,7 +327,7 @@ class GridWindow(TabsMixin, ArcWindow):
     def on_action(self, action, code):
         if code in (xbmcgui.ACTION_MOVE_DOWN, xbmcgui.ACTION_PAGE_DOWN) and self.getFocusId() == GRID:
             pos = self.list_control(GRID).getSelectedPosition()
-            if self.total is not None and len(self.items) < self.total and pos >= len(self.items) - 12:
+            if self.total is not None and self.offset < self.total and pos >= len(self.items) - 12:
                 self._load_more()
         if self.getFocusId() == GRID and self.nav and (code in ACTION_CONTEXT or code in ACTION_PLAY):
             ctrl = self.list_control(GRID)
@@ -391,6 +409,7 @@ class LibraryWindow(GridWindow):
         self.facets = {}
         self._facets_pending = False
         self._letters_request = 0
+        self._jump_windows = {}  # Recent windows keyed by their absolute start offset.
         self.letter_counts = []
         self.letters = []           # the A–Z bar: (letter, offset of its first title)
         self.cache_key = (kwargs["library"].get("id"), self.query.genre)
@@ -412,7 +431,9 @@ class LibraryWindow(GridWindow):
         if cached is not None:
             self.query = copy(cached["query"])
             self.items, self.total = list(cached["items"]), cached["total"]
-            self.offset = len(self.items)
+            self.start = cached.get("start", 0)
+            self.setProperty("arc.hasPreviousPage", "true" if self.start else "")
+            self.offset = self.start + len(self.items)
             self.letter_counts = cached["letters"]
             self.loaded_revision = cached["revision"]
             self.facets = cached["facets"]
@@ -447,7 +468,7 @@ class LibraryWindow(GridWindow):
                 position = self._focus_memory.positions.get(GRID, 0)
             grids.pop(self.cache_key, None)
             grids[self.cache_key] = {
-                "query": copy(self.query), "items": list(self.items), "total": self.total,
+                "query": copy(self.query), "items": list(self.items), "total": self.total, "start": self.start,
                 "letters": self.letter_counts, "position": position,
                 "revision": self.loaded_revision, "facets": self.facets,
             }
@@ -545,50 +566,109 @@ class LibraryWindow(GridWindow):
                 at = i
         return at
 
+    def _remember_window(self):
+        # Keep a few previously visited ranges for quick jumps back. The active grid
+        # remains a contiguous slice of the catalogue, with no blank gaps.
+        self._jump_windows.pop(self.start, None)
+        self._jump_windows[self.start] = self.items
+        if len(self._jump_windows) > 4:
+            self._jump_windows.pop(next(iter(self._jump_windows)))
+
+    def forget(self):
+        self._jump_windows.clear()
+
+    def _cached_window(self, start, end):
+        if self.loaded_revision == self.session.library_grid_revision:
+            for offset, items in self._jump_windows.items():
+                if offset <= start and end <= offset + len(items):
+                    return offset, items
+        return None
+
     def _jump(self, index):
-        """Select on a letter: loads the titles up to its first one, and a page past it, if the grid
-        hasn't reached them (up to 500 a request), then moves the focus there, as the Apple app."""
-        if not 0 <= index < len(self.letters):
+        if self.loading or self.total is None or not self.items or not 0 <= index < len(self.letters):
             return
-        target = self.letters[index][1]
-        if self.total:
-            target = min(target, self.total - 1)
-        if target < len(self.items):
-            self._land(target)
+        letter, target = self.letters[index]
+        target = min(target, self.total - 1)
+        if self.start <= target < self.offset:
+            self._land(target - self.start)
             return
-        if self.loading or self.total is None:
+        cached = self._cached_window(target, target + 1)
+        if cached:
+            start, items = cached
+            self._remember_window()
+            self._replace_grid(start, list(items), self.total, target - start)
+            self.focus_when_visible(GRID)
             return
-        plan = browse.pages_to_reach(target, len(self.items), self.total, PAGE_SIZE)
+
         self.loading = True
-        generation, have = self.generation, len(self.items)
+        generation = self.generation
+        revision = self.session.library_grid_revision
+        params = self.query.parameters(self.library, target, PAGE_SIZE)
+        if letter != "#":
+            params["jump"] = letter.lower()
 
-        def work():
-            got = []
-            for offset, limit in plan:
-                page, _ = self._items(offset, limit)
-                got += page
-                if not page:
-                    break
-            return got
-
-        def done(got, error):
+        def done(page, error):
             self.loading = False
             if generation != self.generation:
-                self._load_more()   # a new sort or filter came while this loaded
+                self._load_more()
                 return
             if error is not None:
-                log.debug("letter jump failed: %s", type(error).__name__)
+                log.debug("library letter jump failed: %s", type(error).__name__)
                 return
-            if len(self.items) != have:
+            items = page.get("items", [])
+            if not items:
+                self._load_letters()
                 return
-            self.items += got
-            self.offset = len(self.items)
-            self._append_grid_items(got)
-            log.debug("letter jump: loaded %d titles in %d requests", len(got), len(plan))
-            if target < len(self.items):
-                self._land(target)
+            start = page.get("offset", target)
+            total = page.get("total", self.total)
+            if total != self.total or revision != self.loaded_revision:
+                self.forget()
+            else:
+                self._remember_window()
+            self.loaded_revision = revision
+            self._replace_grid(start, items, total, 0)
+            self.focus_when_visible(GRID)
+            log.debug("library letter jump: %d titles in one request", len(items))
 
-        self.run_async(work, done)
+        self.run_async(lambda: self.session.api.items(params), done)
+
+    def _load_previous(self, step):
+        if self.loading:
+            return
+        end = self.start
+        start = max(0, end - PAGE_SIZE)
+        cached = self._cached_window(start, end)
+        self.loading = True
+        generation = self.generation
+        ctrl = self.list_control(GRID)
+        selected = ctrl.getSelectedPosition()
+
+        def done(result, error):
+            self.loading = False
+            if generation != self.generation:
+                self._load_more()
+                return
+            if error is not None:
+                log.debug("library previous page failed: %s", type(error).__name__)
+                return
+            items, total = result
+            if len(items) != end - start or total != self.total:
+                self.refresh()
+                return
+            current = ctrl.getSelectedPosition()
+            had_focus = self.getFocusId() == GRID
+            position = len(items) + current
+            if had_focus and current == selected:
+                position = max(0, position - step)
+            self._replace_grid(start, items + self.items, total, position)
+            if had_focus:
+                self.focus_when_visible(GRID)
+
+        if cached:
+            offset, items = cached
+            done((items[start - offset:end - offset], self.total), None)
+        else:
+            self.run_async(lambda: self._items(start, end - start), done)
 
     def _land(self, position):
         self._select_grid_item(position)
@@ -598,9 +678,23 @@ class LibraryWindow(GridWindow):
         GridWindow.onFocus(self, control_id)
         if control_id == LETTERS and self.letters:
             # Onto the bar from the grid: on the letter of the title that had the focus.
-            at = self._letter_at(max(self.list_control(GRID).getSelectedPosition(), 0))
+            at = self._letter_at(self.start + max(self.list_control(GRID).getSelectedPosition(), 0))
             self.list_control(LETTERS).selectItem(at)
             self._focus_memory.remember(LETTERS, at)
+
+    def _replace_grid(self, start, items, total, position):
+        self.setProperty("arc.hasPreviousPage", "true" if start else "")
+        super()._replace_grid(start, items, total, position)
+
+    def on_action(self, action, code):
+        if self.start and self.getFocusId() == GRID and code in (xbmcgui.ACTION_MOVE_UP, xbmcgui.ACTION_PAGE_UP):
+            columns = self.grid_columns(GRID)
+            step = columns if code == xbmcgui.ACTION_MOVE_UP else columns * 2
+            position = self.list_control(GRID).getSelectedPosition()
+            if max(position, self._focus_memory.positions.get(GRID, position)) < step:
+                self._load_previous(step)
+                return True
+        return super().on_action(action, code)
 
     def _show_empty(self):
         self.set_label(EMPTY, T(30262) if self.query.filtered else T(30106))
@@ -610,7 +704,9 @@ class LibraryWindow(GridWindow):
         self.generation += 1
         self.letter_counts = []
         self._show_letters()
-        self.items, self.total, self.offset = [], None, 0
+        self.forget()
+        self.items, self.total, self.start, self.offset = [], None, 0, 0
+        self.setProperty("arc.hasPreviousPage", "")
         self.list_control(GRID).reset()
         self.set_label(EMPTY, "")
         self._load_more()

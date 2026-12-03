@@ -132,19 +132,6 @@ def letter_jumps(letters, reversed_=False):
     return out
 
 
-def pages_to_reach(target, have, total, page, max_limit=500):
-    """The requests that load a grid from the `have` titles it holds through `target` and a page
-    past it, so a jump to a letter lands on a full screen of titles: (offset, limit) pairs, at
-    most `max_limit` each (/items takes up to 500)."""
-    end = min(total, target + page)
-    out, at = [], have
-    while at < end:
-        limit = min(max_limit, end - at)
-        out.append((at, limit))
-        at += limit
-    return out
-
-
 def shows_resolution(library):
     """Resolution is offered for films only, as the Apple app (shows mix resolutions per episode)."""
     return library.get("kind") not in ("shows", "videos")
