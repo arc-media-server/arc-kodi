@@ -114,3 +114,13 @@ def test_artwork_warm_hint_is_optional_and_sent_with_browsing_requests():
     assert [r["headers"].get(header) for r in server.requests] == [
         "thumb 464 261", "poster 488 732", None,
     ]
+
+
+@pytest.mark.parametrize(("header", "request_id"), [("42", "42"), ("unexpected-data", "-")])
+def test_item_request_timing_uses_numeric_request_id(header, request_id):
+    api, _ = make({("GET", "items"): (200, {"items": []}, {"X-Request-ID": header})})
+    timings = {}
+    assert api.items({"limit": 24}, timings=timings) == {"items": []}
+    assert timings["request_id"] == request_id
+    assert timings["bytes"] == len(b'{"items": []}')
+    assert all(timings[key] >= 0 for key in ("headers_ms", "body_ms", "json_ms"))

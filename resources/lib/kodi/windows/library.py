@@ -7,6 +7,7 @@ closes this window with ("tab", name) and the app opens that one in its place. S
 library has the Apple and Android apps' A–Z bar down the right."""
 
 from copy import copy
+from time import monotonic
 
 import xbmcgui
 
@@ -105,6 +106,7 @@ class GridWindow(TabsMixin, ArcWindow):
     `tab`, one of that library's tabs (its Collections), with the tab pills."""
 
     xml = "script-arc-grid.xml"
+    first_page_size = PAGE_SIZE
 
     def __init__(self, *args, **kwargs):
         self.title = kwargs.pop("title", "")
@@ -146,6 +148,8 @@ class GridWindow(TabsMixin, ArcWindow):
         self.loading = True
         offset, generation = self.offset, self.generation
         revision = self.session.library_grid_revision
+        if offset == 0:
+            self.set_label(EMPTY, T(30007))
 
         def done(result, error):
             self.loading = False
@@ -162,7 +166,11 @@ class GridWindow(TabsMixin, ArcWindow):
             self.total = total
             self.offset = offset + len(items)
             self.items += items
+            started = monotonic()
             self._append_grid_items(items)
+            if offset == 0 and self.tab == "browse":
+                log.debug("library first grid bind: %d cards in %d ms",
+                          len(items), int((monotonic() - started) * 1000))
             if not self.items:
                 self._show_empty()
             else:
@@ -174,7 +182,8 @@ class GridWindow(TabsMixin, ArcWindow):
             self.page_loaded(offset)
             self._show_count()
 
-        self.run_async(lambda: self.loader(offset, PAGE_SIZE), done)
+        limit = self.first_page_size if offset == 0 else PAGE_SIZE
+        self.run_async(lambda: self.loader(offset, limit), done)
 
     def _select_grid_item(self, position):
         if not self.items:
@@ -221,7 +230,7 @@ class GridWindow(TabsMixin, ArcWindow):
             return
         self.loading = True
         self.forget()
-        wanted = max(len(self.items), PAGE_SIZE)
+        wanted = max(len(self.items), self.first_page_size)
         generation = self.generation
         revision = self.session.library_grid_revision
 
@@ -230,7 +239,7 @@ class GridWindow(TabsMixin, ArcWindow):
                 return self.loader(0, PAGE_SIZE)
             items, total = [], None
             while len(items) < wanted:
-                page, total = self.loader(len(items), PAGE_SIZE)
+                page, total = self.loader(len(items), min(PAGE_SIZE, wanted - len(items)))
                 items += page
                 if not page or (total is not None and len(items) >= total):
                     break
@@ -365,11 +374,16 @@ def filter_value_name(key, value):
 class LibraryWindow(GridWindow):
     """A library's Browse grid with Sort and Filter, as the Apple app's (arc/browse.py)."""
 
+    # Four rows of posters are enough for the first draw and leave room to scroll while paging.
+    first_page_size = 24
+
     def __init__(self, *args, **kwargs):
         self.query = browse.LibraryQuery()
         self.query.genre = kwargs.pop("genre", None) or None
         self.facets = {}
-        self.letter_counts = []     # /items' letters, from the first page
+        self._facets_pending = False
+        self._letters_request = 0
+        self.letter_counts = []
         self.letters = []           # the A–Z bar: (letter, offset of its first title)
         self.cache_key = (kwargs["library"].get("id"), self.query.genre)
         kwargs["title"] = kwargs["library"].get("name", "")
@@ -410,8 +424,11 @@ class LibraryWindow(GridWindow):
         else:
             self._load_more()
         self._refresh_pills()
-        if cached is None or cached["revision"] != self.session.library_grid_revision or not self.facets:
-            self.run_async(lambda: self.session.api.facets(self.library.get("id")), self._got_facets)
+        if cached is not None:
+            if self.items and self.query.shows_letters and not self.letter_counts and not self.loading:
+                self._load_letters()
+            if cached["revision"] != self.session.library_grid_revision or not self.facets:
+                self._load_facets()
 
     def close(self):
         if self.total is not None:
@@ -430,7 +447,14 @@ class LibraryWindow(GridWindow):
                 grids.pop(next(iter(grids)))
         super().close()
 
+    def _load_facets(self):
+        if self._facets_pending:
+            return
+        self._facets_pending = True
+        self.run_async(lambda: self.session.api.facets(self.library.get("id")), self._got_facets)
+
     def _got_facets(self, facets, error):
+        self._facets_pending = False
         if error is not None:
             log.debug("library facets failed: %s", type(error).__name__)
             return
@@ -448,11 +472,16 @@ class LibraryWindow(GridWindow):
         self.set_label(FILTER, T(30606) % n if n else T(30124))
 
     def _items(self, offset, limit):
-        params = self.query.parameters(self.library, offset, limit, letters=offset == 0)
+        params = self.query.parameters(self.library, offset, limit)
         warm = artwork.warm_hint(self.style, self.session.gui_dimensions) if offset == 0 else None
-        page = self.session.api.items(params, artwork_warm=warm)
-        if offset == 0:
-            self.letter_counts = page.get("letters") or []
+        started = monotonic()
+        timings = {} if offset == 0 else None
+        page = self.session.api.items(params, artwork_warm=warm, timings=timings)
+        if timings:
+            log.debug("library first page response: %d ms (headers %d ms, body %d ms, JSON %d ms, "
+                      "%d bytes, request_id=%s)", round((monotonic() - started) * 1000),
+                      timings["headers_ms"], timings["body_ms"], timings["json_ms"],
+                      timings["bytes"], timings["request_id"])
         return page.get("items", []), page.get("total", 0)
 
     # MARK: - the A–Z bar
@@ -460,13 +489,37 @@ class LibraryWindow(GridWindow):
     def page_loaded(self, offset):
         GridWindow.page_loaded(self, offset)
         if offset == 0:
-            self._show_letters()
+            self._load_letters()
+            if not self.facets:
+                self._load_facets()
 
     def refreshed(self):
-        self._show_letters()
+        self._load_letters()
+
+    def _load_letters(self):
+        self._letters_request += 1
+        if not self.items or not self.query.shows_letters:
+            self.letter_counts = []
+            self._show_letters()
+            return
+        request, generation = self._letters_request, self.generation
+        params = self.query.parameters(self.library, 0, 1, letters=True)
+        started = monotonic()
+
+        def done(page, error):
+            if generation != self.generation or request != self._letters_request:
+                return
+            if error is not None:
+                log.debug("library A–Z counts failed: %s", type(error).__name__)
+                return
+            log.debug("library A–Z counts response: %d ms", int((monotonic() - started) * 1000))
+            self.letter_counts = page.get("letters") or []
+            self._show_letters()
+
+        self.run_async(lambda: self.session.api.items(params), done)
 
     def _show_letters(self):
-        """Fills the A–Z bar from the first page's counts: only the letters that have titles, in
+        """Fills the A–Z bar from the saved counts: only the letters that have titles, in
         the list's order. The skin shows it when there's more than one."""
         jumps = browse.letter_jumps(self.letter_counts, self.query.reversed) if self.query.shows_letters else []
         if jumps == self.letters:
@@ -622,6 +675,8 @@ class LibraryWindow(GridWindow):
         if control_id == SORT:
             self._sort_menu()
         elif control_id == FILTER:
+            if not self.facets:
+                self._load_facets()
             self._filter_menu()
         elif control_id == LETTERS:
             self._jump(self.list_control(LETTERS).getSelectedPosition())
