@@ -224,8 +224,15 @@ class ArcAPI(object):
         query = ("?path=" + _q(path)) if path else ""
         return self.get("libraries/%d/folders%s" % (int(library_id), query), route="libraries/{id}/folders") or {}
 
-    def recommended(self, library_id):
-        return self.get("libraries/%d/recommended" % int(library_id), route="libraries/{id}/recommended") or {}
+    def recommended(self, library_id, limit=None):
+        query = "?limit=%d" % int(limit) if limit is not None else ""
+        return self.get("libraries/%d/recommended%s" % (int(library_id), query),
+                        route="libraries/{id}/recommended") or {}
+
+    def recommended_row(self, library_id, row_id, offset, limit):
+        path = "libraries/%d/recommended/rows/%s" % (int(library_id), _q(row_id))
+        query = parse.urlencode({"offset": offset, "limit": limit})
+        return self.get(path + "?" + query, route="libraries/{id}/recommended/rows/{row}") or {}
 
     def library_collections(self, library_id):
         return self.get("libraries/%d/collections" % int(library_id), route="libraries/{id}/collections") or []

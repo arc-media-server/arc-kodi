@@ -3,6 +3,8 @@
 import time
 
 from arc import recommended
+from arc.home import INITIAL_CARDS, card
+from arc.recommended import RECOMMENDED_PAGE_END
 
 from ..compat import T
 from ..log import log
@@ -56,9 +58,12 @@ class RecommendedWindow(TabsMixin, home.HomeWindow):
         self._row_generation += 1
         generation = self._row_generation
 
+        shown = [len(row.get("cards", [])) for row in self.rows]
+        limit = min(RECOMMENDED_PAGE_END, max([INITIAL_CARDS] + shown))
+
         def fetch():
             started = time.time()
-            page = self.session.api.recommended(self.library.get("id"))
+            page = self.session.api.recommended(self.library.get("id"), limit=limit)
             return page, int((time.time() - started) * 1000)
 
         self.run_async(fetch, lambda result, error: self._loaded(generation, result, error))
@@ -100,7 +105,9 @@ class RecommendedWindow(TabsMixin, home.HomeWindow):
                 if current.get("title") != row.get("title"):
                     current["title"] = row.get("title")
                     self.set_label(self._bases(row)[1] + 1 + i, self._row_title(current))
-            self._loaded_row(self._row_generation, i, [dict(c) for c in row["cards"]], None)
+            cards = [dict(c) for c in row["cards"]]
+            more = bool(row.get("pageable") and row.get("id") and len(cards) < RECOMMENDED_PAGE_END)
+            self._loaded_row(self._row_generation, i, cards, more, None)
         if layout_changed:
             for i in range(len(rows), home.MAX_ROWS):
                 self._clear_slot(i)
@@ -109,6 +116,12 @@ class RecommendedWindow(TabsMixin, home.HomeWindow):
             self._focused_once = False
             self._row = None
             self.focus_id(TAB_BASE)
+
+    def _fetch_more(self, row, offset, limit):
+        limit = min(limit, RECOMMENDED_PAGE_END - offset)
+        page = self.session.api.recommended_row(self.library.get("id"), row["id"], offset, limit)
+        cards = [card(it) for it in page.get("items", [])]
+        return cards, bool(cards) and page.get("has_more", False) and offset + len(cards) < RECOMMENDED_PAGE_END
 
     def _update_hero(self, idx):
         # Recommended card focus leaves the library background alone.
