@@ -102,3 +102,22 @@ def test_missing_episodes_are_opt_in_and_authenticated():
     api.seasons("show", missing=True)
     assert [r["query"] for r in server.requests] == [{}, {"missing": "1"}]
     assert all(r["auth"] == "Bearer tok" for r in server.requests)
+
+
+def test_asks_for_and_unpacks_compressed_answers():
+    import gzip
+    import json as _json
+    from fake_server import FakeResponse
+
+    class Gzipping(object):
+        def __init__(self):
+            self.headers = None
+
+        def open(self, req, data=None, timeout=None):
+            self.headers = dict(req.header_items())
+            body = gzip.compress(_json.dumps({"name": "Arc"}).encode("utf-8"))
+            return FakeResponse(200, body, {"Content-Encoding": "gzip"})
+
+    opener = Gzipping()
+    assert ArcAPI("http://arc", token="t", opener=opener).identity() == {"name": "Arc"}
+    assert opener.headers.get("Accept-encoding") == "gzip"

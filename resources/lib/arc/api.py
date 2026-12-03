@@ -5,8 +5,10 @@ decoded JSON (dicts and lists); read them with .get() and a default, since the v
 adds fields. Logs name routes only: never ids, query strings, URLs or tokens.
 """
 
+import gzip
 import json
 import logging
+import zlib
 import socket
 import ssl
 from urllib import error as urlerror
@@ -483,6 +485,7 @@ class ArcAPI(object):
         route = route or path
         req = request.Request(self.base_url + "/api/v1/" + path, method=method)
         req.add_header("Accept", "application/json")
+        req.add_header("Accept-Encoding", "gzip")  # Arc compresses JSON answers (as Plex does)
         req.add_header("User-Agent", self.user_agent)
         for k, v in self.authorization.items():
             req.add_header(k, v)
@@ -493,10 +496,10 @@ class ArcAPI(object):
         try:
             resp = self._opener.open(req, data=data, timeout=self.timeout)
             with resp:
-                return resp.status, resp.read(), resp.headers
+                return resp.status, _unpack(resp.read(), resp.headers, route), resp.headers
         except urlerror.HTTPError as e:
             with e:
-                return e.code, e.read(), e.headers
+                return e.code, _unpack(e.read(), e.headers, route), e.headers
         except (urlerror.URLError, socket.timeout, ssl.SSLError, ConnectionError, OSError) as e:
             log.warning("%s: can't reach the server (%s)", route, type(getattr(e, "reason", e)).__name__)
             raise Unreachable(str(type(e).__name__))
@@ -524,6 +527,18 @@ class ArcAPI(object):
             log.debug("%s answered %d", route, status)
         return APIError(status, message, needs=obj.get("needs"), code=obj.get("code"),
                         request_id=obj.get("request_id"))
+
+
+def _unpack(data, headers, route):
+    """The body, unzipped when Arc compressed it."""
+    encoding = ((headers or {}).get("Content-Encoding") or "").strip().lower()
+    if not data or encoding != "gzip":
+        return data
+    try:
+        return gzip.decompress(data)
+    except (OSError, EOFError, zlib.error) as e:
+        log.warning("unreadable compressed answer from %s (%s)", route, type(e).__name__)
+        raise UnexpectedAnswer()
 
 
 def _seconds(value):
