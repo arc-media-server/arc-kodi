@@ -52,6 +52,14 @@ MOVE_ACTIONS = (1, 2, 5, 6)  # left, right, page up, page down
 ACTION_UP, ACTION_DOWN = 3, 4
 
 
+def continue_cards(session, row):
+    warm = None
+    if row["style"] != homerows.POSTER or not row.get("season_posters"):
+        warm = artwork.warm_hint(row["style"], session.gui_dimensions)
+    entries = session.api.continue_watching(with_up_next=row["source"][1], artwork_warm=warm)
+    return [homerows.with_show_art(homerows.card(it)) for it in entries]
+
+
 class HomeWindow(ArcWindow):
     xml = "script-arc-home.xml"
     ABOVE_ROWS = None   # a control above the rows that Up from the first row goes to
@@ -64,6 +72,8 @@ class HomeWindow(ArcWindow):
 
     def __init__(self, *args, **kwargs):
         ArcWindow.__init__(self, *args, **kwargs)
+        self.startup_shelf = None
+        self.startup_started = None
         self.rows = []            # resolved row specs with their loaded cards
         self.places = []
         self._focused_once = False
@@ -199,8 +209,18 @@ class HomeWindow(ArcWindow):
     def _load_rows(self):
         self._row_generation += 1
         generation = self._row_generation
+        shelf, self.startup_shelf = self.startup_shelf, None
+
+        def fetch(row):
+            if shelf is not None and row == shelf[0]:
+                try:
+                    return shelf[1].result()
+                except Exception as error:
+                    log.debug("startup Continue Watching failed: %s", type(error).__name__)
+            return self._fetch_row(row)
+
         for i, row in enumerate(self.rows):
-            self.run_async(lambda r=row: self._fetch_row(r),
+            self.run_async(lambda r=row: fetch(r),
                            lambda cards, err, idx=i: self._loaded_row(generation, idx, cards, err))
 
     def _loaded_row(self, generation, idx, cards, error):
@@ -225,11 +245,7 @@ class HomeWindow(ArcWindow):
         if name == "queue":
             return self._queue_cards()
         if name == "continue":
-            warm = None
-            if row["style"] != homerows.POSTER or not row.get("season_posters"):
-                warm = artwork.warm_hint(row["style"], self.session.gui_dimensions)
-            entries = api.continue_watching(with_up_next=kind[1], artwork_warm=warm)
-            return [homerows.with_show_art(homerows.card(it)) for it in entries]
+            return continue_cards(self.session, row)
         if name == "next-up":
             return [homerows.card(it) for it in api.next_up()]
         if name == "watchlist":
@@ -353,6 +369,9 @@ class HomeWindow(ArcWindow):
             return
         idx = self._row_at(control_id)
         if idx is not None:
+            if self.startup_started is not None and idx < len(self.rows) and self.rows[idx].get("cards"):
+                log.debug("Home first card focused: %d ms", round((monotonic() - self.startup_started) * 1000))
+                self.startup_started = None
             self._last_shelf = idx
             self._update_hero(idx)
 

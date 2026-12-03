@@ -101,6 +101,8 @@ class Session(object):
             self.set_profile(profile)
             if not status.get("friend") and profile.get("id") == self.auto_profile_id:
                 log.info("signing in automatically as the saved profile")
+            if profile.get("id") == current.get("id"):
+                return status
         else:
             if current and not status.get("friend"):
                 self.api.leave_profile()
@@ -152,21 +154,21 @@ class Session(object):
             xbmc.getInfoLabel("System.ScreenWidth"), xbmc.getInfoLabel("System.ScreenHeight"), limit, android)
         self.artwork.start()
 
-    def refresh(self):
+    def refresh(self, prefs=None, status=None):
         """Loads the identity, prefs and libraries once a profile is chosen. Raises on failure."""
         ident = self.api.identity()
         if ident and ident.get("name"):
             self.identity_name = ident["name"]
             storage.update(server_name=self.identity_name)
         try:
-            status = self.api.auth_status() or {}
+            status = status if status is not None else (self.api.auth_status() or {})
             self.local = status.get("local")
             current = status.get("profile") or {}
             if self.profile and current.get("id") == self.profile.get("id"):
                 self.profile["has_pin"] = current.get("has_pin", False)
         except Exception:
             self.local = None
-        self.prefs = self.api.prefs() or {}
+        self.prefs = prefs if prefs is not None else (self.api.prefs() or {})
         self.libraries = self.api.libraries() or []
         try:
             self.features = (self.api.capabilities() or {}).get("features") or {}

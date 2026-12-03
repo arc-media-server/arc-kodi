@@ -2,8 +2,11 @@
 and route navigation between the windows. Opened from default.py.
 """
 
+from concurrent.futures import ThreadPoolExecutor
+
 import xbmcgui
 
+from arc import home as homerows
 from arc import menus, models, titlepage
 from arc import ratings  # Star rating
 from arc.api import APIError, Unreachable
@@ -34,7 +37,7 @@ class App(object):
         self.together.invite_more = lambda item: self._invite(item, room_id=(self.together.room or {}).get("id"))
         self.session.together = self.together
 
-    def run(self):
+    def run(self, started):
         from .device_logs import journal, send_and_notify
 
         logs = journal()
@@ -42,13 +45,17 @@ class App(object):
 
         loading = signin.LoadingWindow(signin.LoadingWindow.xml, self._path(), "Main", "1080i",
                                        session=self.session)
+        pool = ThreadPoolExecutor(max_workers=2) if self.session.signed_in else None
+        prepared = pool.submit(self._prepare_saved_profile, pool) if pool else None
         try:
             # Keep an Arc window beneath the login screens and Home. Closing a Kodi window
             # returns to the previous window while the next screen is getting ready.
             loading.show()
             while True:
-                if self.session.signed_in:
-                    launch = self._prepare_launch()
+                startup = None
+                if prepared is not None or self.session.signed_in:
+                    launch, startup = self._prepare_launch(prepared)
+                    prepared = None
                     if launch == "change_server":
                         self.session.sign_out()
                         self.session.forget_server()
@@ -59,7 +66,7 @@ class App(object):
                     return
                 if not self._ensure_profile():
                     return
-                loaded = self._load()
+                loaded, first_shelf = self._load(startup)
                 if loaded == "change_server":
                     # From the Server Unavailable screen: forget this server, find another.
                     self.session.sign_out()
@@ -73,13 +80,19 @@ class App(object):
                             logs.set_crash(False)
                     else:
                         logs.set_crash(False)
-                if self._home() != "restart":
+                if pool:
+                    pool.shutdown(wait=False)
+                    pool = None
+                if self._home(first_shelf, started) != "restart":
                     return
+                started = None
         except Exception:
             logs.set_crash(True)
             raise
         finally:
             try:
+                if pool:
+                    pool.shutdown(wait=False)
                 loading.close()
                 self._shut_down()
             finally:
@@ -106,24 +119,41 @@ class App(object):
 
     # MARK: - sign-in flow
 
-    def _prepare_launch(self):
-        # Each invocation opens a new window. Kodi's Home/screensaver resume stays inside run().
+    def _prepare_saved_profile(self, pool):
+        status = self.session.prepare_launch()
+        if self.session.has_profile:
+            return status, pool.submit(self._prefetch_home, pool)
+        return None
+
+    def _prefetch_home(self, pool):
+        prefs = self.session.api.prefs() or {}
+        rows = homerows.resolve_home_rows(prefs, [])
+        first = next((row for row in rows if row["id"] == "continue"), None)
+        shelf = (first, pool.submit(home.continue_cards, self.session, first)) if first else None
+        return prefs, shelf
+
+    def _prepare_launch(self, prepared=None):
+        # The UI retains control of errors, retries and sign-in windows.
         while True:
             try:
+                if prepared is not None:
+                    first = prepared
+                    prepared = None
+                    return True, first.result()
                 self.session.prepare_launch()
-                return True
+                return True, None
             except Unreachable:
                 log.warning("Arc can't be reached at start-up")
                 result = signin.UnavailableWindow.open(self.session)
                 if result == "retry":
                     continue
-                return "change_server" if result == "change_server" else False
+                return ("change_server" if result == "change_server" else False), None
             except APIError as error:
                 if error.status == 401:
                     self.session.clear_sign_in()
-                    return True
+                    return True, None
                 toast.show(error.message)
-                return False
+                return False, None
 
     def _ensure_signed_in(self):
         while not self.session.signed_in:
@@ -156,35 +186,37 @@ class App(object):
                 return False
         return True
 
-    def _load(self):
-        """Loads the profile's state from Arc. If Arc can't be reached (off, asleep, restarting),
-        the Server Unavailable screen waits for it rather than the add-on closing. Returns True
-        once loaded, "change_server", or False to leave."""
+    def _load(self, startup=None):
+        """Loads the profile's state from Arc, offering the existing retry and sign-in screens."""
         while True:
             try:
-                self.session.refresh()
-                return True
+                status, ready = startup if startup is not None else (None, None)
+                startup = None
+                prefs, first_shelf = ready.result() if ready is not None else (None, None)
+                self.session.refresh(prefs=prefs, status=status)
+                return True, first_shelf
             except Unreachable:
                 log.warning("Arc can't be reached at start-up")
                 result = signin.UnavailableWindow.open(self.session)
                 if result == "retry":
                     continue
-                return "change_server" if result == "change_server" else False
+                return ("change_server" if result == "change_server" else False), None
             except APIError as e:
                 if e.status in (401, 403):
-                    # the token or profile is no longer valid; sign in again
                     self.session.forget_profile()
                     if not self._ensure_profile():
-                        return False
+                        return False, None
                     continue
                 toast.show(e.message)
-                return False
+                return False, None
 
     # MARK: - home + navigation
 
-    def _home(self):
+    def _home(self, first_shelf=None, started=None):
         while True:
             w = home.HomeWindow(home.HomeWindow.xml, self._path(), "Main", "1080i", session=self.session)
+            w.startup_shelf, first_shelf = first_shelf, None
+            w.startup_started, started = started, None
             w.nav = self._navigate
             self.home_window = w
             self.stack = [w]
@@ -209,7 +241,10 @@ class App(object):
                 return "restart"
             if result == "switch_profile":
                 self.session.forget_profile()
-                if not self._ensure_profile() or not self._load():
+                if not self._ensure_profile():
+                    return
+                loaded, _ = self._load()
+                if not loaded:
                     return
                 continue
             return
