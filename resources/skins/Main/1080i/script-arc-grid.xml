@@ -239,8 +239,9 @@
       <top>170</top>
       <width>1800</width>
       <height>880</height>
-      <onup condition="!String.IsEmpty(Window.Property(arc.tab0))">120</onup>
-      <onup condition="String.IsEmpty(Window.Property(arc.tab0))">110</onup>
+      <onup condition="String.IsEqual(Window.Property(arc.hasPreviousPage),true)">noop</onup>
+      <onup condition="String.IsEmpty(Window.Property(arc.hasPreviousPage)) + !String.IsEmpty(Window.Property(arc.tab0))">120</onup>
+      <onup condition="String.IsEmpty(Window.Property(arc.hasPreviousPage)) + String.IsEmpty(Window.Property(arc.tab0))">110</onup>
       <orientation>vertical</orientation>
       <onright>140</onright>
       <itemlayout width="292" height="460" condition="!String.IsEqual(Window.Property(arc.style),thumb)">

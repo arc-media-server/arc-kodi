@@ -53,14 +53,19 @@ class RecommendedWindow(TabsMixin, home.HomeWindow):
         self._load()
 
     def _load(self):
+        self._row_generation += 1
+        generation = self._row_generation
+
         def fetch():
             started = time.time()
             page = self.session.api.recommended(self.library.get("id"))
             return page, int((time.time() - started) * 1000)
 
-        self.run_async(fetch, self._loaded)
+        self.run_async(fetch, lambda result, error: self._loaded(generation, result, error))
 
-    def _loaded(self, result, error):
+    def _loaded(self, generation, result, error):
+        if generation != self._row_generation:
+            return
         if error is not None:
             log.warning("library recommended failed: %s", type(error).__name__)
             if self.rows:
@@ -79,17 +84,26 @@ class RecommendedWindow(TabsMixin, home.HomeWindow):
 
     def _show(self, rows):
         self.set_label(STATUS, "" if rows else T(30231))
-        if self.rows and [r["id"] for r in rows] != [r["id"] for r in self.rows]:
-            # Different rows than the ones showing: lay them out afresh.
+        old_layout = [(r["id"], r["style"], r.get("season_posters")) for r in self.rows]
+        new_layout = [(r["id"], r["style"], r.get("season_posters")) for r in rows]
+        layout_changed = old_layout != new_layout
+        if layout_changed:
             self._refreshing = False
             self._focused_once = False
-        self.rows = rows
-        self._layout_rows()
+            self.rows = [{k: v for k, v in row.items() if k != "cards"} for row in rows]
+            self._layout_rows()
         for i, row in enumerate(rows):
-            self._clear_slot(i, keep=self._bases(row)[0])  # a slot that changed style
-            self._fill_row(i, [dict(c) for c in row["cards"]], None)
-        for i in range(len(rows), home.MAX_ROWS):
-            self._clear_slot(i)
+            if layout_changed:
+                self._clear_slot(i, keep=self._bases(row)[0])
+            else:
+                current = self.rows[i]
+                if current.get("title") != row.get("title"):
+                    current["title"] = row.get("title")
+                    self.set_label(self._bases(row)[1] + 1 + i, self._row_title(current))
+            self._loaded_row(self._row_generation, i, [dict(c) for c in row["cards"]], None)
+        if layout_changed:
+            for i in range(len(rows), home.MAX_ROWS):
+                self._clear_slot(i)
         self._refreshing = False
         if not rows:
             self._focused_once = False

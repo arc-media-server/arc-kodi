@@ -13,7 +13,9 @@ This is the largest remaining loading cost that the speed PRs (#78–#82) don't 
 ## Decisions
 
 - Up to 8 idle connections per server. Each is dropped after 20 seconds idle.
-- A request on a reused connection that the server has already closed is retried once on a fresh connection.
+- A GET or HEAD on a reused connection that the server has already closed is retried once on a
+  fresh connection. Writes use a fresh connection without automatic retries, since the server
+  may have applied the write before the response was interrupted.
 - Redirects behave as before:
   - API calls follow redirects only on the same host.
   - Artwork redirects are followed without Arc's credentials, through urllib.
