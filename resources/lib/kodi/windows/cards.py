@@ -9,9 +9,6 @@ from ..compat import T, episode_code
 from .base import list_item
 
 
-_CARD_SLOTS = {homerows.POSTER: artwork.POSTER, homerows.THUMB: artwork.THUMB, homerows.BACKDROP: artwork.BACKDROP}
-
-
 def item_art(session, item):
     img = models.images(item)
     return {
@@ -23,30 +20,38 @@ def item_art(session, item):
     }
 
 
-def card_list_item(session, card, style, season_posters=False):
+def card_list_item(session, card, style, season_posters=False, grid=False, shelf=False):
     """A card (from arc.home.card / recent_card) as a ListItem with the right picture for `style`."""
     item = card["item"]
     if models.spoiler_hidden(session.prefs, item):
         card = homerows.without_spoilers(card)
     picture = homerows.card_art(card, style, season_posters)
-    art = {"thumb": session.art(picture, _CARD_SLOTS.get(style, artwork.POSTER)),
-           "poster": session.art(card.get("poster"), artwork.POSTER),
-           "fanart": session.art(card.get("backdrop"), artwork.SCREEN),
-           "clearlogo": session.art(card.get("logo"), (320, 0))}
+    art = {"thumb": session.art(picture, artwork.CARD_SLOTS.get(style, artwork.POSTER))}
     label = card.get("label") or homerows.card_title(item)
     sub = card["subtitle"] if card.get("subtitle") is not None else _subtitle(card)
     props = {
-        "id": card["id"],
-        "item_id": item.get("id"),
-        "kind": item.get("kind", ""),
-        "playable": "true" if models.playable(item) else "",
-        "series": item.get("series_title") or "",
         "watched": "true" if models.watched(item) else "",
         "unwatched": item.get("unwatched_count") or "",
         "progress": "" if card.get("progress") is None else str(int(card["progress"] * 100)),
-        "showart": "true" if card.get("show_art") else "",
-        "subtitle": sub,
     }
+    if not (grid or shelf):
+        art.update({
+            "poster": session.art(card.get("poster"), artwork.POSTER),
+            "fanart": session.art(card.get("backdrop"), artwork.SCREEN),
+            "clearlogo": session.art(card.get("logo"), (320, 0)),
+        })
+    elif shelf and style == homerows.BACKDROP:
+        art["clearlogo"] = session.art(card.get("logo"), (320, 0))
+    if not grid:
+        props.update({
+            "id": card["id"],
+            "item_id": item.get("id"),
+            "kind": item.get("kind", ""),
+            "playable": "true" if models.playable(item) else "",
+            "series": item.get("series_title") or "",
+            "showart": "true" if card.get("show_art") else "",
+            "subtitle": sub,
+        })
     if card.get("season_number") is not None and card.get("new_episodes"):
         props["unwatched"] = card["new_episodes"]
         props["watched"] = ""
@@ -104,3 +109,9 @@ def _subtitle(card):
 def item_list_item(session, item, style="poster"):
     """A plain Arc item as a card (library grid, More Like This, search results)."""
     return card_list_item(session, homerows.card(item), style)
+
+
+
+def grid_list_item(session, item, style):
+    """A Library card with only the artwork and properties read by its grid."""
+    return card_list_item(session, homerows.card(item), style, grid=True)

@@ -20,3 +20,10 @@ def test_size_matches_the_card_and_preserves_artwork_version():
     assert artwork.sized_url(source + "&w=320", artwork.THUMB, (1920, 1080)) == source + "&w=320"
     assert artwork.sized_url("/api/items/title/theme", artwork.THUMB, (1920, 1080)) == "/api/items/title/theme"
     assert artwork.sized_url("https://some.example/poster.jpg", artwork.POSTER, (1920, 1080)) == "https://some.example/poster.jpg"
+
+
+def test_artwork_warm_hint_matches_texture_dimensions():
+    path = "/api/v1/items/movie/images/backdrop?v=original"
+    gui = (3840, 2160)
+    assert artwork.warm_hint("backdrop", gui) == "backdrop 1066 600"
+    assert artwork.sized_url(path, artwork.BACKDROP, gui).endswith("&w=1066&h=600")

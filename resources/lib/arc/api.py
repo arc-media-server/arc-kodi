@@ -11,6 +11,7 @@ import logging
 import zlib
 import socket
 import ssl
+from time import monotonic
 from urllib import error as urlerror
 from urllib import parse, request
 
@@ -181,9 +182,9 @@ class ArcAPI(object):
     def patch_prefs(self, changes):
         return self.send("PATCH", "me/prefs", changes)
 
-    def continue_watching(self, with_up_next=True):
+    def continue_watching(self, with_up_next=True, artwork_warm=None):
         path = "home/continue?with_up_next=1" if with_up_next else "home/continue"
-        return self.get(path, route="home/continue") or []
+        return self.get(path, route="home/continue", artwork_warm=artwork_warm) or []
 
     def next_up(self):
         return self.get("home/next-up") or []
@@ -191,8 +192,9 @@ class ArcAPI(object):
     def watchlist(self):
         return self.get("watchlist") or []
 
-    def items(self, params):
-        return self.get("items?" + parse.urlencode(sorted(params.items())), route="items") or {}
+    def items(self, params, artwork_warm=None, timings=None):
+        return self.get("items?" + parse.urlencode(sorted(params.items())),
+                        route="items", artwork_warm=artwork_warm, timings=timings) or {}
 
     def recent_shows(self, library_id):
         return self.get("libraries/%d/recent-shows" % int(library_id), route="libraries/{id}/recent-shows") or []
@@ -463,12 +465,21 @@ class ArcAPI(object):
 
     # MARK: - plumbing
 
-    def get(self, path, route=None):
+    def get(self, path, route=None, artwork_warm=None, timings=None):
         route = route or path
-        status, data, _ = self.raw("GET", path, route=route)
+        status, data, headers = self.raw("GET", path, route=route, artwork_warm=artwork_warm, timings=timings)
         if not 200 <= status < 300:
             raise self._failure(status, data, route)
-        return self._decode(data, route)
+        if timings is None:
+            return self._decode(data, route)
+        started = monotonic()
+        value = self._decode(data, route)
+        timings["json_ms"] = round((monotonic() - started) * 1000)
+        timings["bytes"] = len(data)
+        request_id = (headers or {}).get("X-Request-ID", "")
+        # Arc sends a decimal server-generated request ID. Ignore arbitrary proxy values.
+        timings["request_id"] = request_id if len(request_id) <= 20 and request_id.isascii() and request_id.isdecimal() else "-"
+        return value
 
     def send(self, method, path, body, route=None, expect_body=True):
         route = route or path
@@ -479,7 +490,7 @@ class ArcAPI(object):
             return None
         return self._decode(data, route)
 
-    def raw(self, method, path, body=None, route=None):
+    def raw(self, method, path, body=None, route=None, artwork_warm=None, timings=None):
         """Sends a request to /api/v1/`path`; `route` names it in logs without ids or queries.
         Returns (status, body bytes, headers)."""
         route = route or path
@@ -487,6 +498,8 @@ class ArcAPI(object):
         req.add_header("Accept", "application/json")
         req.add_header("Accept-Encoding", "gzip")  # Arc compresses JSON answers (as Plex does)
         req.add_header("User-Agent", self.user_agent)
+        if artwork_warm:
+            req.add_header("X-Arc-Artwork-Warm", artwork_warm)
         for k, v in self.authorization.items():
             req.add_header(k, v)
         data = None
@@ -494,9 +507,15 @@ class ArcAPI(object):
             data = json.dumps(body, sort_keys=True).encode("utf-8")
             req.add_header("Content-Type", "application/json")
         try:
+            started = monotonic() if timings is not None else None
             resp = self._opener.open(req, data=data, timeout=self.timeout)
             with resp:
-                return resp.status, _unpack(resp.read(), resp.headers, route), resp.headers
+                headers_at = monotonic() if timings is not None else None
+                result = resp.read()
+                if timings is not None:
+                    timings["headers_ms"] = round((headers_at - started) * 1000)
+                    timings["body_ms"] = round((monotonic() - headers_at) * 1000)
+                return resp.status, _unpack(result, resp.headers, route), resp.headers
         except urlerror.HTTPError as e:
             with e:
                 return e.code, _unpack(e.read(), e.headers, route), e.headers

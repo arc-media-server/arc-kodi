@@ -4,6 +4,7 @@ the background, as on the Apple TV. Rows are stacked horizontal lists filled fro
 """
 
 import threading
+from time import monotonic
 
 import xbmc
 import xbmcgui
@@ -224,7 +225,11 @@ class HomeWindow(ArcWindow):
         if name == "queue":
             return self._queue_cards()
         if name == "continue":
-            return [homerows.with_show_art(homerows.card(it)) for it in api.continue_watching(with_up_next=kind[1])]
+            warm = None
+            if row["style"] != homerows.POSTER or not row.get("season_posters"):
+                warm = artwork.warm_hint(row["style"], self.session.gui_dimensions)
+            entries = api.continue_watching(with_up_next=kind[1], artwork_warm=warm)
+            return [homerows.with_show_art(homerows.card(it)) for it in entries]
         if name == "next-up":
             return [homerows.card(it) for it in api.next_up()]
         if name == "watchlist":
@@ -296,10 +301,16 @@ class HomeWindow(ArcWindow):
         selected = ctrl.getSelectedPosition() if self._refreshing else 0
         keep = shelf_position(row.get("cards", []), cards, selected)
         had_focus = self._refreshing and self._focused_once and self.getFocusId() == control_id
-        items = [card_list_item(self.session, card, row["style"], row.get("season_posters", False))
+        started = monotonic()
+        items = [card_list_item(self.session, card, row["style"], row.get("season_posters", False), shelf=True)
                  for card in cards]
+        built = monotonic()
         ctrl.reset()
         ctrl.addItems(items)
+        if items:
+            log.debug("%s row %d: %d cards (create %d ms, bind %d ms)",
+                      type(self).__name__, idx + 1, len(items), round((built - started) * 1000),
+                      round((monotonic() - built) * 1000))
         row["cards"] = cards
         if cards:
             self._focus_memory.remember(control_id, keep)

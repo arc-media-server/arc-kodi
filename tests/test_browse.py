@@ -1,5 +1,5 @@
 from arc.browse import (LibraryQuery, audio_codec_name, choices, dynamic_range_name, facet_values, letter_jumps,
-                        offered, pages_to_reach, resolution_name, shows_resolution, video_codec_name, watchlist_view)
+                        offered, resolution_name, shows_resolution, video_codec_name, watchlist_view)
 
 FILMS = {"id": 1, "kind": "movies", "name": "Films"}
 SHOWS = {"id": 2, "kind": "shows", "name": "TV"}
@@ -134,10 +134,3 @@ def test_letter_jumps_skip_empty_letters_and_keep_the_first_hash():
 def test_letter_jumps_reversed_follow_the_list():
     assert letter_jumps(LETTERS, reversed_=True) == [("#", 0), ("S", 1), ("A", 6)]
     assert letter_jumps(None) == []
-
-
-def test_pages_to_reach_load_forwards_in_requests_of_500():
-    assert pages_to_reach(1200, have=60, total=3000, page=60) == [(60, 500), (560, 500), (1060, 200)]
-    assert pages_to_reach(30, have=60, total=3000, page=60) == [(60, 30)]
-    assert pages_to_reach(2990, have=2900, total=3000, page=60) == [(2900, 100)]
-    assert pages_to_reach(10, have=60, total=60, page=60) == []

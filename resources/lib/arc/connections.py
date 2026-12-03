@@ -168,8 +168,11 @@ class KeepAliveOpener(object):
         headers = {k: v for k, v in headers.items() if k.lower() not in ("connection", "host")}
         if parts.netloc:
             headers["Host"] = parts.netloc
+        # A dropped response does not tell us whether Arc applied a write.
+        # Use a fresh connection for writes so a stale pooled socket cannot lose one.
+        can_retry = method in ("GET", "HEAD")
         for attempt in (0, 1):
-            conn = self._take(key) if attempt == 0 else None
+            conn = self._take(key) if can_retry and attempt == 0 else None
             reused = conn is not None
             if conn is None:
                 conn = self._connect(key, timeout)
