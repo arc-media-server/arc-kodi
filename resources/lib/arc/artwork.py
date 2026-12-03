@@ -8,6 +8,7 @@ POSTER = (244, 366)
 THUMB = (464, 261)
 BACKDROP = (533, 300)
 SCREEN = (SKIN_WIDTH, SKIN_HEIGHT)
+CARD_SLOTS = {"poster": POSTER, "thumb": THUMB, "backdrop": BACKDROP}
 
 _SIZABLE = re.compile(
     r"^/(?:api/(?:v1/)?)?(?:(?:items|collections)/[^/]+/images/[a-z_]+"
@@ -32,6 +33,20 @@ def gui_dimensions(width, height, limit=0, android=False):
     return max(1, round(width * ratio)), max(1, round(height * ratio))
 
 
+def slot_dimensions(slot, gui):
+    """Map a skin slot to pixels using the same rounding for warming and display."""
+    width, height = slot
+    return (max(1, (width * gui[0] + SKIN_WIDTH - 1) // SKIN_WIDTH),
+            (height * gui[1] + SKIN_HEIGHT - 1) // SKIN_HEIGHT)
+
+
+def warm_hint(style, gui):
+    slot = CARD_SLOTS.get(style)
+    if slot:
+        return "%s %d %d" % ((style,) + slot_dimensions(slot, gui))
+    return None
+
+
 def sized_url(path, slot, gui):
     """Keep the image version and request enough pixels to fill the rendered slot."""
     if not path or not slot:
@@ -45,9 +60,9 @@ def sized_url(path, slot, gui):
     existing = dict(parse.parse_qsl(url.query, keep_blank_values=True))
     if "w" in existing:
         return path
-    width, height = slot
-    params = [("w", max(1, (width * gui[0] + SKIN_WIDTH - 1) // SKIN_WIDTH))]
+    width, height = slot_dimensions(slot, gui)
+    params = [("w", width)]
     if height > 0 and "h" not in existing:
-        params.append(("h", max(1, (height * gui[1] + SKIN_HEIGHT - 1) // SKIN_HEIGHT)))
+        params.append(("h", height))
     query = (url.query + "&" if url.query else "") + parse.urlencode(params)
     return url._replace(query=query).geturl()

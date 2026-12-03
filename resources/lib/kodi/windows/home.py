@@ -224,7 +224,11 @@ class HomeWindow(ArcWindow):
         if name == "queue":
             return self._queue_cards()
         if name == "continue":
-            return [homerows.with_show_art(homerows.card(it)) for it in api.continue_watching(with_up_next=kind[1])]
+            warm = None
+            if row["style"] != homerows.POSTER or not row.get("season_posters"):
+                warm = artwork.warm_hint(row["style"], self.session.gui_dimensions)
+            entries = api.continue_watching(with_up_next=kind[1], artwork_warm=warm)
+            return [homerows.with_show_art(homerows.card(it)) for it in entries]
         if name == "next-up":
             return [homerows.card(it) for it in api.next_up()]
         if name == "watchlist":

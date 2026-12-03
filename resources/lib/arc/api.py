@@ -177,9 +177,9 @@ class ArcAPI(object):
     def patch_prefs(self, changes):
         return self.send("PATCH", "me/prefs", changes)
 
-    def continue_watching(self, with_up_next=True):
+    def continue_watching(self, with_up_next=True, artwork_warm=None):
         path = "home/continue?with_up_next=1" if with_up_next else "home/continue"
-        return self.get(path, route="home/continue") or []
+        return self.get(path, route="home/continue", artwork_warm=artwork_warm) or []
 
     def next_up(self):
         return self.get("home/next-up") or []
@@ -187,8 +187,9 @@ class ArcAPI(object):
     def watchlist(self):
         return self.get("watchlist") or []
 
-    def items(self, params):
-        return self.get("items?" + parse.urlencode(sorted(params.items())), route="items") or {}
+    def items(self, params, artwork_warm=None):
+        return self.get("items?" + parse.urlencode(sorted(params.items())),
+                        route="items", artwork_warm=artwork_warm) or {}
 
     def recent_shows(self, library_id):
         return self.get("libraries/%d/recent-shows" % int(library_id), route="libraries/{id}/recent-shows") or []
@@ -459,9 +460,9 @@ class ArcAPI(object):
 
     # MARK: - plumbing
 
-    def get(self, path, route=None):
+    def get(self, path, route=None, artwork_warm=None):
         route = route or path
-        status, data, _ = self.raw("GET", path, route=route)
+        status, data, _ = self.raw("GET", path, route=route, artwork_warm=artwork_warm)
         if not 200 <= status < 300:
             raise self._failure(status, data, route)
         return self._decode(data, route)
@@ -475,13 +476,15 @@ class ArcAPI(object):
             return None
         return self._decode(data, route)
 
-    def raw(self, method, path, body=None, route=None):
+    def raw(self, method, path, body=None, route=None, artwork_warm=None):
         """Sends a request to /api/v1/`path`; `route` names it in logs without ids or queries.
         Returns (status, body bytes, headers)."""
         route = route or path
         req = request.Request(self.base_url + "/api/v1/" + path, method=method)
         req.add_header("Accept", "application/json")
         req.add_header("User-Agent", self.user_agent)
+        if artwork_warm:
+            req.add_header("X-Arc-Artwork-Warm", artwork_warm)
         for k, v in self.authorization.items():
             req.add_header(k, v)
         data = None
