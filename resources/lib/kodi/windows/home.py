@@ -4,6 +4,7 @@ the background, as on the Apple TV. Rows are stacked horizontal lists filled fro
 """
 
 import threading
+from time import monotonic
 
 import xbmc
 import xbmcgui
@@ -300,10 +301,16 @@ class HomeWindow(ArcWindow):
         selected = ctrl.getSelectedPosition() if self._refreshing else 0
         keep = shelf_position(row.get("cards", []), cards, selected)
         had_focus = self._refreshing and self._focused_once and self.getFocusId() == control_id
-        items = [card_list_item(self.session, card, row["style"], row.get("season_posters", False))
+        started = monotonic()
+        items = [card_list_item(self.session, card, row["style"], row.get("season_posters", False), shelf=True)
                  for card in cards]
+        built = monotonic()
         ctrl.reset()
         ctrl.addItems(items)
+        if items:
+            log.debug("%s row %d: %d cards (create %d ms, bind %d ms)",
+                      type(self).__name__, idx + 1, len(items), round((built - started) * 1000),
+                      round((monotonic() - built) * 1000))
         row["cards"] = cards
         if cards:
             self._focus_memory.remember(control_id, keep)

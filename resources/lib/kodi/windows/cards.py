@@ -20,7 +20,7 @@ def item_art(session, item):
     }
 
 
-def card_list_item(session, card, style, season_posters=False, grid=False):
+def card_list_item(session, card, style, season_posters=False, grid=False, shelf=False):
     """A card (from arc.home.card / recent_card) as a ListItem with the right picture for `style`."""
     item = card["item"]
     if models.spoiler_hidden(session.prefs, item):
@@ -34,12 +34,15 @@ def card_list_item(session, card, style, season_posters=False, grid=False):
         "unwatched": item.get("unwatched_count") or "",
         "progress": "" if card.get("progress") is None else str(int(card["progress"] * 100)),
     }
-    if not grid:
+    if not (grid or shelf):
         art.update({
             "poster": session.art(card.get("poster"), artwork.POSTER),
             "fanart": session.art(card.get("backdrop"), artwork.SCREEN),
             "clearlogo": session.art(card.get("logo"), (320, 0)),
         })
+    elif shelf and style == homerows.BACKDROP:
+        art["clearlogo"] = session.art(card.get("logo"), (320, 0))
+    if not grid:
         props.update({
             "id": card["id"],
             "item_id": item.get("id"),
