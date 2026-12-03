@@ -16,6 +16,7 @@ from http import server as httpserver
 from urllib import error as urlerror
 from urllib import parse, request
 
+from arc.connections import KeepAliveOpener
 from arc.thememusic import is_theme_path
 from .log import log
 
@@ -45,6 +46,9 @@ class ArtworkProxy(object):
         self.port = 0
         self._bifs = {}                 # (scope, item, file) -> BIF, the last two
         self._bif_lock = threading.Lock()
+        # Reused connections to Arc: a screen of artwork no longer opens one per image.
+        self._artwork = KeepAliveOpener("drop_auth")
+        self._theme = KeepAliveOpener("none", fallback=request.build_opener(_NoThemeRedirect()))
 
     def _load_state(self):
         if self.state_path is not None:
@@ -95,6 +99,8 @@ class ArtworkProxy(object):
         proxy = self
 
         class Handler(httpserver.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"  # Kodi keeps its loopback connection too
+
             def log_message(self, *a):
                 pass
 
@@ -142,10 +148,13 @@ class ArtworkProxy(object):
                         if value is not None:
                             req.add_header(name, value)
                 try:
-                    opener = request.build_opener(_NoThemeRedirect()).open if theme else request.urlopen
-                    with opener(req, timeout=20) as resp:
+                    opener = proxy._theme if theme else proxy._artwork
+                    with opener.open(req, timeout=20) as resp:
                         self.send_response(resp.status)
                         self.artwork_headers(resp.headers)
+                        if resp.headers.get("Content-Length") is None:
+                            self.close_connection = True  # no length: the end of the body is the close
+                            self.send_header("Connection", "close")
                         self.end_headers()
                         if self.command == "GET":
                             while True:
@@ -251,3 +260,5 @@ class ArtworkProxy(object):
             self._server.shutdown()
             self._server.server_close()
             self._server = None
+        self._artwork.close()
+        self._theme.close()

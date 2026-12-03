@@ -13,6 +13,8 @@ from time import monotonic
 from urllib import error as urlerror
 from urllib import parse, request
 
+from .connections import KeepAliveOpener
+
 log = logging.getLogger("arc")
 
 DEFAULT_PORT = 8099
@@ -95,7 +97,7 @@ class ArcAPI(object):
         self._token = token if callable(token) else (lambda: token)
         self.timeout = timeout
         self.user_agent = user_agent
-        self._opener = opener or request.build_opener(_NoRedirect())
+        self._opener = opener or KeepAliveOpener("same_host", fallback=request.build_opener(_NoRedirect()))
 
     # MARK: - signing in
 
