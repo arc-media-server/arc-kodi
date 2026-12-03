@@ -102,11 +102,12 @@ def test_home_uses_prefetched_continue_watching_once(windows):
     window._fetch_row = Mock(return_value=[])
     ready = Future()
     ready.set_result([{"id": "first"}])
-    window.startup_shelf = row.copy(), ready
+    window.startup_shelf = row.copy(), ready, {}
 
     window._load_rows()
 
     window._fetch_row.assert_not_called()
     window._fill_row.assert_called_once_with(0, [{"id": "first"}], None)
     window._load_rows()
-    window._fetch_row.assert_called_once_with(row)
+    assert window._fetch_row.call_args.args[0] == row
+    window._fetch_row.assert_called_once()

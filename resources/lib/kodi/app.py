@@ -129,8 +129,11 @@ class App(object):
         prefs = self.session.api.prefs() or {}
         rows = homerows.resolve_home_rows(prefs, [])
         first = next((row for row in rows if row["id"] == "continue"), None)
-        shelf = (first, pool.submit(home.continue_cards, self.session, first)) if first else None
-        return prefs, shelf
+        if first is None:
+            return prefs, None
+        timings = {}
+        ready = pool.submit(home.continue_cards, self.session, first, timings)
+        return prefs, (first, ready, timings)
 
     def _prepare_launch(self, prepared=None):
         # The UI retains control of errors, retries and sign-in windows.

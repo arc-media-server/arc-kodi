@@ -6,6 +6,7 @@ from arc import recommended
 
 from ..compat import T
 from ..log import log
+from ..timing import report_http
 from . import home
 from .library import TAB_BASE, TABS, TabsMixin
 
@@ -57,9 +58,13 @@ class RecommendedWindow(TabsMixin, home.HomeWindow):
         generation = self._row_generation
 
         def fetch():
-            started = time.time()
-            page = self.session.api.recommended(self.library.get("id"))
-            return page, int((time.time() - started) * 1000)
+            started = time.monotonic()
+            timings = {}
+            try:
+                page = self.session.api.recommended(self.library.get("id"), timings=timings)
+            finally:
+                report_http("library recommended", timings)
+            return page, round((time.monotonic() - started) * 1000)
 
         self.run_async(fetch, lambda result, error: self._loaded(generation, result, error))
 
@@ -75,12 +80,14 @@ class RecommendedWindow(TabsMixin, home.HomeWindow):
         if took >= 1000:
             # Arc took a while: the server's own log says why (its "recommended rows" line).
             log.info("library recommended took %d ms", took)
-        started = time.time()
+        started = time.monotonic()
         rows = recommended.rows(page, self.library)[:home.MAX_ROWS]
+        prepared = time.monotonic()
         self.session.recommended[self.library.get("id")] = rows
         self._show(rows)
-        log.debug("library recommended: %d rows, fetched in %d ms, shown in %d ms",
-                  len(rows), took, int((time.time() - started) * 1000))
+        log.debug("library recommended: rows=%d fetch_ms=%d prepare_ms=%d bind_rows_ms=%d",
+                  len(rows), took, round((prepared - started) * 1000),
+                  round((time.monotonic() - prepared) * 1000))
 
     def _show(self, rows):
         self.set_label(STATUS, "" if rows else T(30231))

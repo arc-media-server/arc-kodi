@@ -19,6 +19,7 @@ from arc import models
 
 from ..compat import T
 from ..log import log
+from ..timing import report_http
 from . import menu
 from .base import ACTION_CONTEXT, ACTION_PLAY, ArcWindow
 from .cards import grid_list_item, item_list_item, set_progress, update_list_item
@@ -127,6 +128,8 @@ class GridWindow(TabsMixin, ArcWindow):
         self.total = None
         self.start = self.offset = 0
         self.generation = 0
+        self._library_opened_at = None
+        self._first_grid_bound_at = None
         self.loaded_revision = None
         self.loading = False
         self.nav = None
@@ -203,10 +206,12 @@ class GridWindow(TabsMixin, ArcWindow):
         # per page, then restore the selection after that bind on the same message queue.
         ctrl.addItems(cards)
         self._select_grid_item(position)
-        if self.tab == "browse" and self.offset == len(items):
+        if self.tab == "browse" and self._first_grid_bound_at is None:
+            bound = monotonic()
+            self._first_grid_bound_at = bound
             log.debug("library first grid bind: %d cards in %d ms (create %d ms, bind %d ms)",
-                      len(items), round((monotonic() - started) * 1000),
-                      round((built - started) * 1000), round((monotonic() - built) * 1000))
+                      len(items), round((bound - started) * 1000),
+                      round((built - started) * 1000), round((bound - built) * 1000))
 
     def _show_count(self):
         count = self.total or len(self.items)
@@ -348,6 +353,12 @@ class GridWindow(TabsMixin, ArcWindow):
 
     def onFocus(self, control_id):
         self.restore_focus(control_id)
+        if control_id == GRID and self._library_opened_at is not None and self._first_grid_bound_at is not None:
+            now = monotonic()
+            log.debug("library first card focused: since_open_ms=%d since_bind_ms=%d",
+                      round((now - self._library_opened_at) * 1000),
+                      round((now - self._first_grid_bound_at) * 1000))
+            self._library_opened_at = None
         if self.library is not None:
             self.tab_focused(control_id)
 
@@ -420,6 +431,7 @@ class LibraryWindow(GridWindow):
         GridWindow.__init__(self, *args, loader=self._items, **kwargs)
 
     def on_init(self):
+        self._library_opened_at = monotonic()
         self.setProperty("arc.style", self.style)
         self.show_tabs()
         # No Play All or Shuffle here, as the Android app's library: Shuffle is a sort.
@@ -428,6 +440,7 @@ class LibraryWindow(GridWindow):
         self.set_visible(SORT, True)
         self.set_visible(FILTER, True)
         cached = self.session.library_grids.get(self.cache_key)
+        log.debug("library grid opened: cached=%s", cached is not None)
         if cached is not None:
             self.query = copy(cached["query"])
             self.items, self.total = list(cached["items"]), cached["total"]
@@ -480,7 +493,14 @@ class LibraryWindow(GridWindow):
         if self._facets_pending:
             return
         self._facets_pending = True
-        self.run_async(lambda: self.session.api.facets(self.library.get("id")), self._got_facets)
+        def fetch():
+            timings = {}
+            try:
+                return self.session.api.facets(self.library.get("id"), timings=timings)
+            finally:
+                report_http("library facets", timings)
+
+        self.run_async(fetch, self._got_facets)
 
     def _got_facets(self, facets, error):
         self._facets_pending = False
@@ -504,9 +524,13 @@ class LibraryWindow(GridWindow):
         params = self.query.parameters(self.library, offset, limit)
         warm = artwork.warm_hint(self.style, self.session.gui_dimensions) if offset == 0 else None
         started = monotonic()
-        timings = {} if offset == 0 else None
-        page = self.session.api.items(params, artwork_warm=warm, timings=timings)
-        if timings:
+        timings = {}
+        label = "library first page" if offset == 0 else "library page offset=%d" % offset
+        try:
+            page = self.session.api.items(params, artwork_warm=warm, timings=timings)
+        finally:
+            report_http(label, timings)
+        if offset == 0 and timings:
             log.debug("library first page response: %d ms (headers %d ms, body %d ms, JSON %d ms, "
                       "%d bytes, request_id=%s)", round((monotonic() - started) * 1000),
                       timings["headers_ms"], timings["body_ms"], timings["json_ms"],
@@ -545,7 +569,14 @@ class LibraryWindow(GridWindow):
             self.letter_counts = page.get("letters") or []
             self._show_letters()
 
-        self.run_async(lambda: self.session.api.items(params), done)
+        def fetch():
+            timings = {}
+            try:
+                return self.session.api.items(params, timings=timings)
+            finally:
+                report_http("library A–Z counts", timings)
+
+        self.run_async(fetch, done)
 
     def _show_letters(self):
         """Fills the A–Z bar from the saved counts: only the letters that have titles, in
