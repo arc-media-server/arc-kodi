@@ -21,7 +21,7 @@ def library(monkeypatch):
             pass
 
     mocks = {
-        "xbmcgui": SimpleNamespace(),
+        "xbmcgui": SimpleNamespace(ACTION_MOVE_UP=3, ACTION_PAGE_UP=5),
         "kodi.compat": SimpleNamespace(T=lambda n: "%d title" if n == 30604 else "%d titles" if n == 30605 else str(n)),
         "kodi.log": SimpleNamespace(log=Mock()),
         "kodi.windows.menu": SimpleNamespace(),
@@ -108,3 +108,64 @@ def test_first_page_binds_before_requesting_letter_counts_and_facets(library):
     done(reply, None)
     assert grid.letter_counts == []
     grid._show_letters.assert_not_called()
+
+
+def test_letter_jump_fetches_destination_and_keeps_adjacent_scroll_and_cached_start(library):
+    api = Mock()
+    api.items.side_effect = [
+        {"items": [{"id": i} for i in range(1201, 1261)], "total": 3000, "offset": 1201},
+        {"items": [{"id": i} for i in range(1141, 1201)], "total": 3000, "offset": 1141},
+    ]
+    session = SimpleNamespace(api=api, library_grid_revision=0, gui_dimensions=(1920, 1080))
+    grid = library.LibraryWindow(session=session, library={"id": 1, "kind": "movies"})
+    grid.loaded_revision = 0
+    grid.query.reversed = True
+    grid.query.genre = "Drama"
+    grid.letters = [("Z", 0), ("T", 1200)]
+    grid.items = [{"id": i} for i in range(24)]
+    grid.offset, grid.total = 24, 3000
+    grid.run_async = lambda work, done: done(work(), None)
+    ctrl = Mock()
+    ctrl.getSelectedPosition.return_value = 0
+    grid.list_control = Mock(return_value=ctrl)
+    grid.set_label = Mock()
+    grid.setProperty = Mock()
+    grid.getFocusId = Mock(return_value=library.GRID)
+    grid.focus_when_visible = Mock()
+
+    grid._jump(1)
+    api.items.assert_called_once()
+    params = api.items.call_args.args[0]
+    assert (params["jump"], params["limit"], params["reverse"], params["genre"]) == ("t", "60", "1", "Drama")
+    assert (grid.start, grid.offset, grid.items[0]["id"]) == (1201, 1261, 1201)
+    ctrl.selectItem.assert_called_with(0)
+
+    assert grid.on_action(None, library.xbmcgui.ACTION_MOVE_UP)
+    assert api.items.call_count == 2
+    params = api.items.call_args.args[0]
+    assert params["offset"] == "1141" and "jump" not in params
+    assert (grid.start, grid.offset) == (1141, 1261)
+    assert grid.items[54]["id"] == 1195
+    ctrl.selectItem.assert_called_with(54)
+
+    grid._jump(0)
+    assert api.items.call_count == 2
+    assert (grid.start, grid.offset, grid.items[0]["id"]) == (0, 24, 0)
+
+
+def test_letter_jump_drops_result_after_filter_change(library):
+    api = Mock()
+    session = SimpleNamespace(api=api, library_grid_revision=0)
+    grid = library.LibraryWindow(session=session, library={"id": 1, "kind": "movies"})
+    grid.letters = [("T", 900)]
+    grid.items, grid.offset, grid.total = [{"id": "original"}], 1, 1200
+    grid.run_async = Mock()
+    grid._replace_grid = Mock()
+    grid._load_more = Mock()
+
+    grid._jump(0)
+    callback = grid.run_async.call_args.args[1]
+    grid.generation += 1
+    callback({"items": [{"id": "old-result"}], "offset": 900, "total": 1200}, None)
+    grid._replace_grid.assert_not_called()
+    grid._load_more.assert_called_once()
