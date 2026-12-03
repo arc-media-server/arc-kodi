@@ -88,3 +88,26 @@ def test_light_library_card_keeps_rewatch_progress(windows):
     props = windows.cards.list_item.call_args.kwargs["props"]
     assert props == {"watched": "true", "unwatched": "", "progress": "20"}
     li.getVideoInfoTag.return_value.setResumePoint.assert_called_once_with(1200.0, 6000.0)
+
+
+def test_home_uses_prefetched_continue_watching_once(windows):
+    from concurrent.futures import Future
+
+    session = SimpleNamespace(prefs={})
+    window = windows.home.HomeWindow(session)
+    row = {"id": "continue", "source": ("continue", True), "style": rows.THUMB}
+    window.rows = [row]
+    window._fill_row = Mock()
+    window.run_async = lambda work, done: done(work(), None)
+    window._fetch_row = Mock(return_value=[])
+    ready = Future()
+    ready.set_result([{"id": "first"}])
+    window.startup_shelf = row.copy(), ready, {}
+
+    window._load_rows()
+
+    window._fetch_row.assert_not_called()
+    window._fill_row.assert_called_once_with(0, [{"id": "first"}], None)
+    window._load_rows()
+    assert window._fetch_row.call_args.args[0] == row
+    window._fetch_row.assert_called_once()

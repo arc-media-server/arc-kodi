@@ -17,6 +17,7 @@ from arc import together as wt
 
 from ..compat import T, episode_heading
 from ..log import log
+from ..timing import report_http
 from .base import ACTION_CONTEXT, ACTION_PLAY, ArcWindow, list_item
 from .cards import card_list_item
 
@@ -52,6 +53,14 @@ MOVE_ACTIONS = (1, 2, 5, 6)  # left, right, page up, page down
 ACTION_UP, ACTION_DOWN = 3, 4
 
 
+def continue_cards(session, row, timings=None):
+    warm = None
+    if row["style"] != homerows.POSTER or not row.get("season_posters"):
+        warm = artwork.warm_hint(row["style"], session.gui_dimensions)
+    entries = session.api.continue_watching(with_up_next=row["source"][1], artwork_warm=warm, timings=timings)
+    return [homerows.with_show_art(homerows.card(it)) for it in entries]
+
+
 class HomeWindow(ArcWindow):
     xml = "script-arc-home.xml"
     ABOVE_ROWS = None   # a control above the rows that Up from the first row goes to
@@ -64,6 +73,9 @@ class HomeWindow(ArcWindow):
 
     def __init__(self, *args, **kwargs):
         ArcWindow.__init__(self, *args, **kwargs)
+        self.startup_shelf = None
+        self._row_bound_at = {}
+        self.startup_started = None
         self.rows = []            # resolved row specs with their loaded cards
         self.places = []
         self._focused_once = False
@@ -145,8 +157,10 @@ class HomeWindow(ArcWindow):
         """Empties row slot `idx` in every style but `keep` (its title and list hide themselves)."""
         for list_base, _ in STYLE_BASES.values():
             if list_base != keep:
+                control_id = list_base + 1 + idx
+                self._row_bound_at.pop(control_id, None)
                 try:
-                    self.list_control(list_base + 1 + idx).reset()
+                    self.list_control(control_id).reset()
                 except Exception:
                     pass
 
@@ -199,8 +213,27 @@ class HomeWindow(ArcWindow):
     def _load_rows(self):
         self._row_generation += 1
         generation = self._row_generation
+        shelf, self.startup_shelf = self.startup_shelf, None
+
+        def fetch(idx, row):
+            label = "%s row %d (%s)" % (type(self).__name__, idx + 1, row["source"][0])
+            started = monotonic()
+            if shelf is not None and row == shelf[0]:
+                try:
+                    return shelf[1].result()
+                except Exception as error:
+                    log.debug("startup Continue Watching failed: %s", type(error).__name__)
+                finally:
+                    report_http(label + " startup", shelf[2])
+            timings = {}
+            try:
+                return self._fetch_row(row, timings)
+            finally:
+                report_http(label, timings)
+                log.debug("%s fetch finished: load_ms=%d", label, round((monotonic() - started) * 1000))
+
         for i, row in enumerate(self.rows):
-            self.run_async(lambda r=row: self._fetch_row(r),
+            self.run_async(lambda r=row, idx=i: fetch(idx, r),
                            lambda cards, err, idx=i: self._loaded_row(generation, idx, cards, err))
 
     def _loaded_row(self, generation, idx, cards, error):
@@ -216,47 +249,43 @@ class HomeWindow(ArcWindow):
         row["hide_spoilers"] = spoilers
         self._fill_row(idx, cards, error)
 
-    def _fetch_row(self, row):
+    def _fetch_row(self, row, timings):
         api = self.session.api
         kind = row["source"]
         name = kind[0]
         if name == "together":
-            return self._room_cards()
+            return self._room_cards(timings)
         if name == "queue":
-            return self._queue_cards()
+            return self._queue_cards(timings)
         if name == "continue":
-            warm = None
-            if row["style"] != homerows.POSTER or not row.get("season_posters"):
-                warm = artwork.warm_hint(row["style"], self.session.gui_dimensions)
-            entries = api.continue_watching(with_up_next=kind[1], artwork_warm=warm)
-            return [homerows.with_show_art(homerows.card(it)) for it in entries]
+            return continue_cards(self.session, row, timings)
         if name == "next-up":
-            return [homerows.card(it) for it in api.next_up()]
+            return [homerows.card(it) for it in api.next_up(timings=timings)]
         if name == "watchlist":
-            return [homerows.card(it) for it in api.watchlist()]
+            return [homerows.card(it) for it in api.watchlist(timings=timings)]
         if name == "recent":
             lib = kind[1]
             if lib.get("kind") == "shows":
-                return [homerows.recent_card(rc) for rc in api.recent_shows(lib.get("id"))]
-            page = api.items(homerows.library_query(lib, "added", 24))
+                return [homerows.recent_card(rc) for rc in api.recent_shows(lib.get("id"), timings=timings)]
+            page = api.items(homerows.library_query(lib, "added", 24), timings=timings)
             return [homerows.card(it) for it in page.get("items", [])]
         if name == "seasonal":
-            page = api.items(dict(kind[2], limit="24"))
+            page = api.items(dict(kind[2], limit="24"), timings=timings)
             return [homerows.card(it) for it in page.get("items", [])]
         if name == "custom":
-            page = api.items(homerows.custom_row_query(kind[3], kind[2]))
+            page = api.items(homerows.custom_row_query(kind[3], kind[2]), timings=timings)
             return [homerows.card(it) for it in page.get("items", [])]
         if name == "collection":
-            data = api.collection(kind[1]) or {}
+            data = api.collection(kind[1], timings=timings) or {}
             return [homerows.card(it) for it in data.get("items", [])]
         if name == "playlist":
-            data = api.playlist(kind[1]) or {}
+            data = api.playlist(kind[1], timings=timings) or {}
             return [homerows.card(entry.get("item", {})) for entry in data.get("entries", [])]
         return []
 
-    def _queue_cards(self):
+    def _queue_cards(self, timings):
         from arc.queues import PlayQueue
-        queue = PlayQueue.current(self.session.api)
+        queue = PlayQueue.current(self.session.api, timings=timings)
         cards = []
         for entry_id, item in (queue.upcoming() if queue is not None else []):
             card = homerows.with_show_art(homerows.card(item, card_id="queue:%s" % entry_id))
@@ -265,12 +294,12 @@ class HomeWindow(ArcWindow):
             cards.append(card)
         return cards
 
-    def _room_cards(self):
+    def _room_cards(self, timings):
         """Watch Together's row: a card per room (the title's picture, who's hosting), then
         Join with a Code."""
         api = self.session.api
         cards = []
-        for room in self.session.together.refresh_rooms():
+        for room in self.session.together.refresh_rooms(timings=timings):
             summary = room.get("item") or {}
             try:
                 item = api.item(summary.get("id")) or summary
@@ -307,10 +336,14 @@ class HomeWindow(ArcWindow):
         built = monotonic()
         ctrl.reset()
         ctrl.addItems(items)
+        bound = monotonic()
         if items:
+            self._row_bound_at[control_id] = bound
             log.debug("%s row %d: %d cards (create %d ms, bind %d ms)",
                       type(self).__name__, idx + 1, len(items), round((built - started) * 1000),
-                      round((monotonic() - built) * 1000))
+                      round((bound - built) * 1000))
+        else:
+            self._row_bound_at.pop(control_id, None)
         row["cards"] = cards
         if cards:
             self._focus_memory.remember(control_id, keep)
@@ -353,6 +386,13 @@ class HomeWindow(ArcWindow):
             return
         idx = self._row_at(control_id)
         if idx is not None:
+            bound = self._row_bound_at.pop(control_id, None)
+            if bound is not None:
+                log.debug("%s row %d focused: since_bind_ms=%d",
+                          type(self).__name__, idx + 1, round((monotonic() - bound) * 1000))
+            if self.startup_started is not None and idx < len(self.rows) and self.rows[idx].get("cards"):
+                log.debug("Home first card focused: %d ms", round((monotonic() - self.startup_started) * 1000))
+                self.startup_started = None
             self._last_shelf = idx
             self._update_hero(idx)
 

@@ -11,7 +11,7 @@ import logging
 import zlib
 import socket
 import ssl
-from time import monotonic
+from time import monotonic, time
 from urllib import error as urlerror
 from urllib import parse, request
 
@@ -182,22 +182,22 @@ class ArcAPI(object):
     def patch_prefs(self, changes):
         return self.send("PATCH", "me/prefs", changes)
 
-    def continue_watching(self, with_up_next=True, artwork_warm=None):
+    def continue_watching(self, with_up_next=True, artwork_warm=None, timings=None):
         path = "home/continue?with_up_next=1" if with_up_next else "home/continue"
-        return self.get(path, route="home/continue", artwork_warm=artwork_warm) or []
+        return self.get(path, route="home/continue", artwork_warm=artwork_warm, timings=timings) or []
 
-    def next_up(self):
-        return self.get("home/next-up") or []
+    def next_up(self, timings=None):
+        return self.get("home/next-up", timings=timings) or []
 
-    def watchlist(self):
-        return self.get("watchlist") or []
+    def watchlist(self, timings=None):
+        return self.get("watchlist", timings=timings) or []
 
     def items(self, params, artwork_warm=None, timings=None):
         return self.get("items?" + parse.urlencode(sorted(params.items())),
                         route="items", artwork_warm=artwork_warm, timings=timings) or {}
 
-    def recent_shows(self, library_id):
-        return self.get("libraries/%d/recent-shows" % int(library_id), route="libraries/{id}/recent-shows") or []
+    def recent_shows(self, library_id, timings=None):
+        return self.get("libraries/%d/recent-shows" % int(library_id), route="libraries/{id}/recent-shows", timings=timings) or []
 
     def trickplay(self, item_id, file_id):
         """A file's timeline thumbnails: {"bif", "info": {interval_ms, count, width, height}}, or
@@ -215,8 +215,8 @@ class ArcAPI(object):
                                    route="items/{id}/trickplay/{file}/bif")
         return data if status == 200 else None
 
-    def facets(self, library_id):
-        return self.get("libraries/%d/facets" % int(library_id), route="libraries/{id}/facets") or {}
+    def facets(self, library_id, timings=None):
+        return self.get("libraries/%d/facets" % int(library_id), route="libraries/{id}/facets", timings=timings) or {}
 
     def folders(self, library_id, path=""):
         """An Other videos library's folder at `path` (as a folder's own "path"; "" for the top):
@@ -224,8 +224,8 @@ class ArcAPI(object):
         query = ("?path=" + _q(path)) if path else ""
         return self.get("libraries/%d/folders%s" % (int(library_id), query), route="libraries/{id}/folders") or {}
 
-    def recommended(self, library_id):
-        return self.get("libraries/%d/recommended" % int(library_id), route="libraries/{id}/recommended") or {}
+    def recommended(self, library_id, timings=None):
+        return self.get("libraries/%d/recommended" % int(library_id), route="libraries/{id}/recommended", timings=timings) or {}
 
     def library_collections(self, library_id):
         return self.get("libraries/%d/collections" % int(library_id), route="libraries/{id}/collections") or []
@@ -243,14 +243,14 @@ class ArcAPI(object):
         return self.get("series/" + _q(series_id) + "/seasons" + ("?missing=1" if missing else ""),
                         route="series/{id}/seasons")
 
-    def collection(self, collection_id):
-        return self.get("collections/" + _q(collection_id), route="collections/{id}")
+    def collection(self, collection_id, timings=None):
+        return self.get("collections/" + _q(collection_id), route="collections/{id}", timings=timings)
 
     def playlists(self):
         return self.get("playlists") or []
 
-    def playlist(self, playlist_id):
-        return self.get("playlists/" + _q(playlist_id), route="playlists/{id}")
+    def playlist(self, playlist_id, timings=None):
+        return self.get("playlists/" + _q(playlist_id), route="playlists/{id}", timings=timings)
 
     def add_to_playlist(self, playlist_id, item_ids):
         """Adds films, episodes or whole shows to a playlist; returns how many entries were added."""
@@ -347,9 +347,9 @@ class ArcAPI(object):
         path = "watch-together/people" + ("?" + parse.urlencode({"item_id": item_id}) if item_id else "")
         return (self.get(path, route="watch-together/people") or {}).get("people") or []
 
-    def watch_rooms(self):
+    def watch_rooms(self, timings=None):
         """The rooms this profile made, was invited to or is in, newest first."""
-        return (self.get("watch-together/rooms") or {}).get("rooms") or []
+        return (self.get("watch-together/rooms", timings=timings) or {}).get("rooms") or []
 
     def create_invited_room(self, item_id, profile_ids):
         """A room for chosen people: nobody's in it until they join from their lists."""
@@ -476,9 +476,6 @@ class ArcAPI(object):
         value = self._decode(data, route)
         timings["json_ms"] = round((monotonic() - started) * 1000)
         timings["bytes"] = len(data)
-        request_id = (headers or {}).get("X-Request-ID", "")
-        # Arc sends a decimal server-generated request ID. Ignore arbitrary proxy values.
-        timings["request_id"] = request_id if len(request_id) <= 20 and request_id.isascii() and request_id.isdecimal() else "-"
         return value
 
     def send(self, method, path, body, route=None, expect_body=True):
@@ -506,19 +503,28 @@ class ArcAPI(object):
         if body is not None:
             data = json.dumps(body, sort_keys=True).encode("utf-8")
             req.add_header("Content-Type", "application/json")
-        try:
-            started = monotonic() if timings is not None else None
-            resp = self._opener.open(req, data=data, timeout=self.timeout)
+        def read_response(resp, status):
             with resp:
                 headers_at = monotonic() if timings is not None else None
                 result = resp.read()
                 if timings is not None:
                     timings["headers_ms"] = round((headers_at - started) * 1000)
                     timings["body_ms"] = round((monotonic() - headers_at) * 1000)
-                return resp.status, _unpack(result, resp.headers, route), resp.headers
+                    timings["received_at_ms"] = int(time() * 1000)
+                    request_id = (resp.headers or {}).get("X-Request-ID", "")
+                    # Ignore arbitrary proxy header values.
+                    timings["request_id"] = (request_id if len(request_id) <= 20
+                                             and request_id.isascii() and request_id.isdecimal() else "-")
+                return status, _unpack(result, resp.headers, route), resp.headers
+
+        try:
+            started = monotonic() if timings is not None else None
+            if timings is not None:
+                timings["sent_at_ms"] = int(time() * 1000)
+            resp = self._opener.open(req, data=data, timeout=self.timeout)
+            return read_response(resp, resp.status)
         except urlerror.HTTPError as e:
-            with e:
-                return e.code, _unpack(e.read(), e.headers, route), e.headers
+            return read_response(e, e.code)
         except (urlerror.URLError, socket.timeout, ssl.SSLError, ConnectionError, OSError) as e:
             log.warning("%s: can't reach the server (%s)", route, type(getattr(e, "reason", e)).__name__)
             raise Unreachable(str(type(e).__name__))

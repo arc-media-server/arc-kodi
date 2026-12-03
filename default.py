@@ -2,13 +2,15 @@
 
 import os
 import sys
+from time import monotonic
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "resources", "lib"))
 
 
 def main():
+    started = monotonic()
     from kodi.app import App
-    App().run()
+    App().run(started)
 
 
 if __name__ == "__main__":

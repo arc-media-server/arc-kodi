@@ -59,10 +59,13 @@ class PlayQueue(object):
         return queue
 
     @classmethod
-    def current(cls, api):
+    def current(cls, api, timings=None):
         """This device and profile's queue (GET /play-queues/current), or None if there's none."""
         try:
-            data = api.get("play-queues/current", route="play-queues/{id}")
+            if timings is None:
+                data = api.get("play-queues/current", route="play-queues/{id}")
+            else:
+                data = api.get("play-queues/current", route="play-queues/{id}", timings=timings)
         except APIError as e:
             if e.status in (404, 410):
                 return None

@@ -123,6 +123,7 @@ def test_item_request_timing_uses_numeric_request_id(header, request_id):
     assert api.items({"limit": 24}, timings=timings) == {"items": []}
     assert timings["request_id"] == request_id
     assert timings["bytes"] == len(b'{"items": []}')
+    assert 0 < timings["sent_at_ms"] <= timings["received_at_ms"]
     assert all(timings[key] >= 0 for key in ("headers_ms", "body_ms", "json_ms"))
 
 

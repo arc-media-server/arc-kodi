@@ -49,9 +49,9 @@ class Together(object):
 
     # MARK: - the rooms list
 
-    def refresh_rooms(self):
+    def refresh_rooms(self, timings=None):
         try:
-            self.rooms = self.api.watch_rooms()
+            self.rooms = self.api.watch_rooms() if timings is None else self.api.watch_rooms(timings=timings)
         except APIError as e:
             if e.status != 404:
                 log.debug("Watch Together rooms unavailable (%d)", e.status)
