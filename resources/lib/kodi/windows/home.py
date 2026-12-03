@@ -11,6 +11,7 @@ import xbmcgui
 
 from arc import artwork
 from arc import home as homerows
+from arc.home import HOME_PAGE_END, INITIAL_CARDS, PREFETCH_CARDS
 from arc.focus import shelf_position
 from arc import models
 from arc import together as wt
@@ -200,21 +201,98 @@ class HomeWindow(ArcWindow):
         self._row_generation += 1
         generation = self._row_generation
         for i, row in enumerate(self.rows):
-            self.run_async(lambda r=row: self._fetch_row(r),
-                           lambda cards, err, idx=i: self._loaded_row(generation, idx, cards, err))
+            limit = max(INITIAL_CARDS, len(row.get("cards", [])))
+            def done(page, error, idx=i):
+                cards, more = page or (None, False)
+                self._loaded_row(generation, idx, cards, more, error)
 
-    def _loaded_row(self, generation, idx, cards, error):
+            self.run_async(lambda r=row, n=limit: self._initial_page(r, n), done)
+
+    def _loaded_row(self, generation, idx, cards, more, error):
         if generation != self._row_generation or idx >= len(self.rows):
             return
         row = self.rows[idx]
         if error is not None and "cards" in row:
             log.debug("row %d refresh failed: %s", idx, type(error).__name__)
             return
+        cards = cards or []
+        limit = max(INITIAL_CARDS, len(row.get("cards", [])))
+        row.update(tail=cards[limit:], more=more, offset=len(cards), generation=generation)
+        visible = cards[:limit]
         spoilers = bool((self.session.prefs or {}).get("hide_spoilers"))
-        if error is None and row.get("cards") == cards and row.get("hide_spoilers") == spoilers:
+        if error is None and row.get("cards") == visible and row.get("hide_spoilers") == spoilers:
             return
         row["hide_spoilers"] = spoilers
-        self._fill_row(idx, cards, error)
+        self._fill_row(idx, visible, error)
+
+    def _home_page_query(self, row):
+        kind = row["source"]
+        if kind[0] == "recent" and kind[1].get("kind") != "shows":
+            return homerows.library_query(kind[1], "added", INITIAL_CARDS)
+        if kind[0] == "seasonal":
+            return kind[2]
+        if kind[0] == "custom":
+            return homerows.custom_row_query(kind[3], kind[2])
+        return None
+
+    def _initial_page(self, row, limit):
+        if self._home_page_query(row) is not None:
+            return self._fetch_more(row, 0, limit)
+        return self._fetch_row(row), False
+
+    def _fetch_more(self, row, offset, limit):
+        query = self._home_page_query(row)
+        limit = min(limit, HOME_PAGE_END - offset)
+        page = self.session.api.items(dict(query, limit=str(limit), offset=str(offset)))
+        cards = [homerows.card(it) for it in page.get("items", [])]
+        end = offset + len(cards)
+        return cards, bool(cards) and end < min(HOME_PAGE_END, page.get("total") or end)
+
+    def _extend_row(self, idx):
+        if idx >= len(self.rows):
+            return
+        row = self.rows[idx]
+        generation = self._row_generation
+        if row.get("generation") != generation or row.get("loading_more") == generation:
+            return
+        ctrl = self.list_control(self._list_id(idx))
+        remaining = len(row["cards"]) - ctrl.getSelectedPosition()
+        if not 1 <= remaining <= PREFETCH_CARDS:
+            return
+        if row["tail"]:
+            tail, row["tail"] = row["tail"][:INITIAL_CARDS], row["tail"][INITIAL_CARDS:]
+            self._append_cards(idx, row, ctrl, tail)
+        elif row["more"]:
+            offset = row["offset"]
+            row["loading_more"] = generation
+
+            def done(page, error):
+                if generation != self._row_generation:
+                    return
+                row.pop("loading_more", None)
+                if error is not None:
+                    log.debug("row %d continuation failed: %s", idx, type(error).__name__)
+                    return
+                cards, more = page
+                row.update(more=more, offset=offset + len(cards))
+                existing = {card["id"] for card in row["cards"]}
+                self._append_cards(idx, row, ctrl, [card for card in cards if card["id"] not in existing])
+
+            self.run_async(lambda: self._fetch_more(row, offset, INITIAL_CARDS), done)
+
+    def _append_cards(self, idx, row, ctrl, cards):
+        if not cards:
+            return
+        items = [self._shelf_item(row, card) for card in cards]
+        position = max(0, ctrl.getSelectedPosition())
+        row["cards"].extend(cards)
+        # Kodi resets the selection when addItems binds the appended cards.
+        ctrl.addItems(items)
+        self._focus_memory.remember(self._list_id(idx), position)
+        ctrl.selectItem(position)
+
+    def _shelf_item(self, row, card):
+        return card_list_item(self.session, card, row["style"], row.get("season_posters", False), shelf=True)
 
     def _fetch_row(self, row):
         api = self.session.api
@@ -235,17 +313,7 @@ class HomeWindow(ArcWindow):
         if name == "watchlist":
             return [homerows.card(it) for it in api.watchlist()]
         if name == "recent":
-            lib = kind[1]
-            if lib.get("kind") == "shows":
-                return [homerows.recent_card(rc) for rc in api.recent_shows(lib.get("id"))]
-            page = api.items(homerows.library_query(lib, "added", 24))
-            return [homerows.card(it) for it in page.get("items", [])]
-        if name == "seasonal":
-            page = api.items(dict(kind[2], limit="24"))
-            return [homerows.card(it) for it in page.get("items", [])]
-        if name == "custom":
-            page = api.items(homerows.custom_row_query(kind[3], kind[2]))
-            return [homerows.card(it) for it in page.get("items", [])]
+            return [homerows.recent_card(rc) for rc in api.recent_shows(kind[1].get("id"))]
         if name == "collection":
             data = api.collection(kind[1]) or {}
             return [homerows.card(it) for it in data.get("items", [])]
@@ -302,8 +370,7 @@ class HomeWindow(ArcWindow):
         keep = shelf_position(row.get("cards", []), cards, selected)
         had_focus = self._refreshing and self._focused_once and self.getFocusId() == control_id
         started = monotonic()
-        items = [card_list_item(self.session, card, row["style"], row.get("season_posters", False), shelf=True)
-                 for card in cards]
+        items = [self._shelf_item(row, card) for card in cards]
         built = monotonic()
         ctrl.reset()
         ctrl.addItems(items)
@@ -497,6 +564,8 @@ class HomeWindow(ArcWindow):
                     self.focus_id(self.ABOVE_ROWS)
             return True
         if code in MOVE_ACTIONS:
+            if code == 2:  # right
+                self._extend_row(idx)
             # Kodi has already moved the focus; the background follows it.
             self._update_hero(idx)
             return False

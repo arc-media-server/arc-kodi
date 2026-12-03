@@ -88,3 +88,54 @@ def test_light_library_card_keeps_rewatch_progress(windows):
     props = windows.cards.list_item.call_args.kwargs["props"]
     assert props == {"watched": "true", "unwatched": "", "progress": "20"}
     li.getVideoInfoTag.return_value.setResumePoint.assert_called_once_with(1200.0, 6000.0)
+
+
+def test_home_fetches_second_batch_before_the_last_card_without_rebinding(windows):
+    film = lambda i: {"id": str(i), "title": str(i), "kind": "movie"}
+    api = Mock()
+    api.items.side_effect = [
+        {"items": [film(i) for i in range(12)], "total": 40},
+        {"items": [film(i) for i in range(12, 24)], "total": 40},
+    ]
+    window = windows.home.HomeWindow(SimpleNamespace(api=api, prefs={}))
+    row = {"source": ("recent", {"id": 1, "kind": "movies"}), "style": rows.POSTER}
+    window.rows = [row]
+    window._fill_row = lambda idx, cards, error: row.update(cards=cards)
+    control = Mock()
+    window.list_control = Mock(return_value=control)
+    window._shelf_item = Mock(side_effect=lambda row, card: card)
+    window._focus_memory = Mock()
+    window.run_async = lambda work, done: done(work(), None)
+    cards, more = window._initial_page(row, 12)
+    window._loaded_row(0, 0, cards, more, None)
+
+    control.getSelectedPosition.return_value = 6
+    window._extend_row(0)
+    assert api.items.call_count == 1
+    control.getSelectedPosition.return_value = 7
+    window._extend_row(0)
+
+    assert [(call.args[0]["offset"], call.args[0]["limit"]) for call in api.items.call_args_list] == [
+        ("0", "12"), ("12", "12"),
+    ]
+    assert [card["id"] for card in row["cards"]] == [str(i) for i in range(24)]
+    control.reset.assert_not_called()
+    control.selectItem.assert_called_once_with(7)
+
+
+def test_cached_tail_keeps_repeated_playlist_entries(windows):
+    window = windows.home.HomeWindow(SimpleNamespace(prefs={}))
+    row = {"source": ("playlist", "fixture"), "style": rows.POSTER}
+    window.rows = [row]
+    window._fill_row = lambda idx, cards, error: row.update(cards=cards)
+    control = Mock()
+    control.getSelectedPosition.return_value = 7
+    window.list_control = Mock(return_value=control)
+    window._shelf_item = Mock(side_effect=lambda row, card: card)
+    window._focus_memory = Mock()
+    cards = [{"id": str(i)} for i in range(12)] + [{"id": "0"}]
+    window._loaded_row(0, 0, cards, False, None)
+    assert row["cards"] == cards[:12]
+    window._extend_row(0)
+    assert row["cards"] == cards
+    control.addItems.assert_called_once_with([{"id": "0"}])

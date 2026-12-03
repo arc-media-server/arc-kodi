@@ -5,6 +5,8 @@ Plain Python; the Kodi side words the string keys."""
 
 from . import home
 
+RECOMMENDED_PAGE_END = 20
+
 # A row type -> its string key; shows libraries say Shows and Episodes where films say Movies.
 KEYS = {
     "continue": "continue", "recently_released": "recently_released", "recently_added": "recently_added",
@@ -58,6 +60,8 @@ def rows(page, library):
         cards = [home.card(it) for it in items]
         if row.get("type") == "continue":
             cards = [home.with_show_art(c) for c in cards]
-        out.append({"id": row.get("id"), "source": ("recommended", row.get("type") or ""), "style": look,
-                    "season_posters": False, "title": (key, name), "cards": cards})
+        row_type = row.get("type") or ""
+        pageable = row_type not in ("continue", "because_you_watched") and row.get("has_more")
+        out.append({"id": row.get("id"), "source": ("recommended", row_type), "style": look,
+                    "season_posters": False, "title": (key, name), "cards": cards, "pageable": bool(pageable)})
     return out

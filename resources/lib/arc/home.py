@@ -128,6 +128,11 @@ def place_rooms_row(rows, rooms):
     return rows[:at + 1] + [rooms] + rows[at + 1:]
 
 
+INITIAL_CARDS = 12
+HOME_PAGE_END = 24
+PREFETCH_CARDS = 5
+
+
 def custom_row_query(flt, library, limit=24):
     """/items query parameters for a custom row's filter (web/src/lib/home.ts rowQuery)."""
     out = {}
