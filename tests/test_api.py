@@ -124,3 +124,22 @@ def test_item_request_timing_uses_numeric_request_id(header, request_id):
     assert timings["request_id"] == request_id
     assert timings["bytes"] == len(b'{"items": []}')
     assert all(timings[key] >= 0 for key in ("headers_ms", "body_ms", "json_ms"))
+
+
+def test_asks_for_and_unpacks_compressed_answers():
+    import gzip
+    import json as _json
+    from fake_server import FakeResponse
+
+    class Gzipping(object):
+        def __init__(self):
+            self.headers = None
+
+        def open(self, req, data=None, timeout=None):
+            self.headers = dict(req.header_items())
+            body = gzip.compress(_json.dumps({"name": "Arc"}).encode("utf-8"))
+            return FakeResponse(200, body, {"Content-Encoding": "gzip"})
+
+    opener = Gzipping()
+    assert ArcAPI("http://arc", token="t", opener=opener).identity() == {"name": "Arc"}
+    assert opener.headers.get("Accept-encoding") == "gzip"

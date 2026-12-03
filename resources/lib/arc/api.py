@@ -5,8 +5,10 @@ decoded JSON (dicts and lists); read them with .get() and a default, since the v
 adds fields. Logs name routes only: never ids, query strings, URLs or tokens.
 """
 
+import gzip
 import json
 import logging
+import zlib
 import socket
 import ssl
 from time import monotonic
@@ -494,6 +496,7 @@ class ArcAPI(object):
         route = route or path
         req = request.Request(self.base_url + "/api/v1/" + path, method=method)
         req.add_header("Accept", "application/json")
+        req.add_header("Accept-Encoding", "gzip")  # Arc compresses JSON answers (as Plex does)
         req.add_header("User-Agent", self.user_agent)
         if artwork_warm:
             req.add_header("X-Arc-Artwork-Warm", artwork_warm)
@@ -507,16 +510,15 @@ class ArcAPI(object):
             started = monotonic() if timings is not None else None
             resp = self._opener.open(req, data=data, timeout=self.timeout)
             with resp:
-                if timings is None:
-                    return resp.status, resp.read(), resp.headers
-                headers_at = monotonic()
+                headers_at = monotonic() if timings is not None else None
                 result = resp.read()
-                timings["headers_ms"] = round((headers_at - started) * 1000)
-                timings["body_ms"] = round((monotonic() - headers_at) * 1000)
-                return resp.status, result, resp.headers
+                if timings is not None:
+                    timings["headers_ms"] = round((headers_at - started) * 1000)
+                    timings["body_ms"] = round((monotonic() - headers_at) * 1000)
+                return resp.status, _unpack(result, resp.headers, route), resp.headers
         except urlerror.HTTPError as e:
             with e:
-                return e.code, e.read(), e.headers
+                return e.code, _unpack(e.read(), e.headers, route), e.headers
         except (urlerror.URLError, socket.timeout, ssl.SSLError, ConnectionError, OSError) as e:
             log.warning("%s: can't reach the server (%s)", route, type(getattr(e, "reason", e)).__name__)
             raise Unreachable(str(type(e).__name__))
@@ -544,6 +546,18 @@ class ArcAPI(object):
             log.debug("%s answered %d", route, status)
         return APIError(status, message, needs=obj.get("needs"), code=obj.get("code"),
                         request_id=obj.get("request_id"))
+
+
+def _unpack(data, headers, route):
+    """The body, unzipped when Arc compressed it."""
+    encoding = ((headers or {}).get("Content-Encoding") or "").strip().lower()
+    if not data or encoding != "gzip":
+        return data
+    try:
+        return gzip.decompress(data)
+    except (OSError, EOFError, zlib.error) as e:
+        log.warning("unreadable compressed answer from %s (%s)", route, type(e).__name__)
+        raise UnexpectedAnswer()
 
 
 def _seconds(value):
