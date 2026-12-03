@@ -27,6 +27,7 @@ def library(monkeypatch):
         "kodi.windows.menu": SimpleNamespace(),
         "kodi.windows.base": SimpleNamespace(ArcWindow=ArcWindow, ACTION_CONTEXT=(), ACTION_PLAY=()),
         "kodi.windows.cards": SimpleNamespace(item_list_item=lambda _s, item, _l: item,
+                                              grid_list_item=lambda _s, item, _l: item,
                                               set_progress=Mock(), update_list_item=Mock()),
     }
     for name, stub in mocks.items():

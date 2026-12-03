@@ -21,7 +21,7 @@ from ..compat import T
 from ..log import log
 from . import menu
 from .base import ACTION_CONTEXT, ACTION_PLAY, ArcWindow
-from .cards import item_list_item, set_progress, update_list_item
+from .cards import grid_list_item, item_list_item, set_progress, update_list_item
 
 GRID = 100
 TITLE = 101
@@ -166,11 +166,7 @@ class GridWindow(TabsMixin, ArcWindow):
             self.total = total
             self.offset = offset + len(items)
             self.items += items
-            started = monotonic()
             self._append_grid_items(items)
-            if offset == 0 and self.tab == "browse":
-                log.debug("library first grid bind: %d cards in %d ms",
-                          len(items), int((monotonic() - started) * 1000))
             if not self.items:
                 self._show_empty()
             else:
@@ -192,16 +188,25 @@ class GridWindow(TabsMixin, ArcWindow):
         self._focus_memory.remember(GRID, position, self.grid_columns(GRID))
         self.list_control(GRID).selectItem(position)
 
+    def _card(self, item):
+        return item_list_item(self.session, item, self.style)
+
     def _append_grid_items(self, items):
         if not items:
             return
-        cards = [item_list_item(self.session, it, self.style) for it in items]
+        started = monotonic()
+        cards = [self._card(it) for it in items]
+        built = monotonic()
         ctrl = self.list_control(GRID)
         position = ctrl.getSelectedPosition()
         # Kodi's label bind resets selection even when the new items are appended. Bind once
         # per page, then restore the selection after that bind on the same message queue.
         ctrl.addItems(cards)
         self._select_grid_item(position)
+        if self.tab == "browse" and self.offset == len(items):
+            log.debug("library first grid bind: %d cards in %d ms (create %d ms, bind %d ms)",
+                      len(items), round((monotonic() - started) * 1000),
+                      round((built - started) * 1000), round((monotonic() - built) * 1000))
 
     def _show_count(self):
         count = self.total or len(self.items)
@@ -272,7 +277,7 @@ class GridWindow(TabsMixin, ArcWindow):
             focused = old_ids[pos] if 0 <= pos < len(old_ids) else None
             had_focus = self.getFocusId() == GRID
             self.items, self.total, self.offset = items, total, len(items)
-            cards = [item_list_item(self.session, it, self.style) for it in items]
+            cards = [self._card(it) for it in items]
             ctrl.reset()
             ctrl.addItems(cards)
             if items:
@@ -376,6 +381,9 @@ class LibraryWindow(GridWindow):
 
     # Four rows of posters are enough for the first draw and leave room to scroll while paging.
     first_page_size = 24
+
+    def _card(self, item):
+        return grid_list_item(self.session, item, self.style)
 
     def __init__(self, *args, **kwargs):
         self.query = browse.LibraryQuery()
