@@ -34,6 +34,8 @@ def card_actions(item, continue_row=False, on_page=False, in_show=False, togethe
     if not on_page and not in_show and models.is_episode(item) and item.get("parent_id"):
         out.append("go_to_show")
     if continue_row and models.playable(item):
+        if kind == "movie" and not on_page:
+            out.append("view_details")
         out.append("remove_continue")
     if together and models.playable(item) and kind in ("movie", "episode"):
         out.append("watch_together")

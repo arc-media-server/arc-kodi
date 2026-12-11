@@ -355,7 +355,7 @@ class App(object):
                                      queue_edit=payload.get("queue_edit"))
         labels = {"play": T(30005), "resume": T(30006), "from_start": T(30213),
                   "watched": T(30150), "unwatched": T(30151), "watchlist_add": T(30152),
-                  "watchlist_remove": T(30153), "go_to_show": T(30176), "remove_continue": T(30177),
+                  "watchlist_remove": T(30153), "go_to_show": T(30176), "view_details": T(30640), "remove_continue": T(30177),
                   "watch_together": T(30331), "play_version": T(30441), "add_to_playlist": T(30590),
                   "play_next": T(30621), "add_to_queue": T(30622), "queue_earlier": T(30626),
                   "queue_later": T(30627), "queue_remove": T(30628)}
@@ -375,6 +375,8 @@ class App(object):
             self._play_version(item)
         elif act == "rate":
             self._rate(item, payload.get("on_changed"))
+        elif act == "view_details":
+            self._open_card({"item": item})
         elif act == "go_to_show":
             self._open_card({"item": item})
         elif act == "watch_together":

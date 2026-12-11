@@ -450,7 +450,14 @@ class HomeWindow(ArcWindow):
         if card and card.get("queue_entry"):
             self.nav("queue_entry", {"entry_id": card["queue_entry"]})
         elif card:
-            self.nav("card", card)
+            source = self.rows[idx]["source"]
+            is_continue = source[0] == "continue" or source == ("recommended", "continue")
+            item = card["item"]
+            prefs = self.session.prefs or {}
+            if is_continue and prefs.get("play_from_continue") is True and models.playable(item) and item.get("available") is not False:
+                self.nav("play", {"item": item, "resume": models.resume_ms(item)})
+            else:
+                self.nav("card", card)
 
     def _focused_card(self, idx):
         cards = self.rows[idx].get("cards") or []
