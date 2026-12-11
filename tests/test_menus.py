@@ -9,7 +9,7 @@ def test_movie_unplayed():
 def test_movie_in_progress_on_continue_row():
     m = {"id": "m", "kind": "movie", "user_data": {"position_ms": 60000}, "runtime_min": 100}
     assert menus.card_actions(m, continue_row=True) == ["resume", "from_start", "watched", "watchlist_add",
-                                                       "remove_continue"]
+                                                       "view_details", "remove_continue"]
 
 
 def test_episode_offers_its_show_but_no_watchlist():

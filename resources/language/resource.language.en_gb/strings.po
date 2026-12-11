@@ -1657,3 +1657,7 @@ msgstr ""
 msgctxt "#30653"
 msgid "The endpoint returned an unexpected response."
 msgstr ""
+
+msgctxt "#30640"
+msgid "View Details"
+msgstr ""
