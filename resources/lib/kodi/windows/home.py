@@ -44,8 +44,8 @@ HERO_GROUP, HERO_TEXT_GROUP = 67, 68
 # Watch Together's row, under Continue Watching while there are rooms (it shows only once it has
 # cards).
 TOGETHER_ROW = {"id": "together", "source": ("together",), "style": homerows.THUMB, "season_posters": False}
-# The play queue's row, first while there's a queue, as the Android app's: the title playing and
-# what follows. Selecting a card plays on from it; its menu arranges the queue.
+# The play queue's row goes after the other Home shelves. Selecting a card plays on from it,
+# and its menu arranges the queue.
 QUEUE_ROW = {"id": "queue", "source": ("queue",), "style": homerows.THUMB, "season_posters": False}
 
 MOVE_ACTIONS = (1, 2, 5, 6)  # left, right, page up, page down
@@ -173,7 +173,7 @@ class HomeWindow(ArcWindow):
         if self.session.together.available:
             rows = homerows.place_rooms_row(rows, dict(TOGETHER_ROW))
         if self.session.queues_available:
-            rows = [dict(QUEUE_ROW)] + rows
+            return rows[:MAX_ROWS - 1] + [dict(QUEUE_ROW)]
         return rows[:MAX_ROWS]
 
     def _layout_key(self):
