@@ -29,7 +29,7 @@ def test_rows_in_order_only_with_matches():
         "future_kind": [{"id": 1}],
     }
     got = [(k, s, [e.get("id") or e.get("name") for e in es]) for k, s, es in search.rows(data)]
-    assert got == [("top", "poster", ["m1", "s1", "s2"]), ("collections", "poster", ["c1"]),
+    assert got == [("movies", "poster", ["m1"]), ("shows", "poster", ["s1", "s2"]), ("collections", "poster", ["c1"]),
                    ("people", "face", [3]), ("genres", "pill", ["Horror"])]
     assert search.rows(None) == []
     assert search.rows({"movies": None}) == []

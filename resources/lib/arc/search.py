@@ -15,10 +15,9 @@ SPACE, DELETE, CLEAR = "space", "delete", "clear"
 
 MAX_LENGTH = 100
 
-# Rows in the Apple app's order, with the kind of card each shows. "top" is Top Results: movies
-# and shows together, alternating, each keeping Arc's best-first order (as Android and Apple TV).
-ROWS = [("top", "poster"), ("episodes", "thumb"),
-        ("collections", "poster"), ("people", "face"), ("genres", "pill")]
+TITLE_ROWS = [("movies", "poster"), ("shows", "poster")]
+OTHER_ROWS = [("episodes", "thumb"), ("collections", "poster"),
+              ("people", "face"), ("genres", "pill")]
 
 def edit(text, key):
     """The text after a key: a character, SPACE, DELETE or CLEAR."""
@@ -42,17 +41,12 @@ def query(text):
 
 
 def rows(data):
-    """The answer as [(kind, style, entries)], only the rows with matches, in ROWS order."""
+    """The answer as [(kind, style, entries)], only the rows with matches, strongest title type first."""
     data = data if isinstance(data, dict) else {}
     out = []
-    for kind, style in ROWS:
-        if kind == "top":
-            movies, shows = data.get("movies") or [], data.get("shows") or []
-            mixed = [e for pair in zip(movies, shows) for e in pair]
-            longer = movies if len(movies) > len(shows) else shows
-            entries = [e for e in mixed + longer[min(len(movies), len(shows)):] if isinstance(e, dict)]
-        else:
-            entries = [e for e in data.get(kind) or [] if isinstance(e, dict)]
+    titles = TITLE_ROWS[::-1] if data.get("top_title_kind") == "series" else TITLE_ROWS
+    for kind, style in titles + OTHER_ROWS:
+        entries = [e for e in data.get(kind) or [] if isinstance(e, dict)]
         if kind == "people":
             entries = [e for e in entries if e.get("id") and e.get("name")]
         elif kind == "genres":
