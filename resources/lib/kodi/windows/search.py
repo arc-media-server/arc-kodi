@@ -25,9 +25,12 @@ KEYS = 200
 SPACE_KEY, DELETE_KEY, CLEAR_KEY = 210, 211, 212
 RESULTS = 300
 
-# Each row's list and title, in arc/search.py's ROWS order.
-ROW_IDS = {"top": (310, 311, 30616), "episodes": (330, 331, 30292),
-           "collections": (340, 341, 30122), "people": (350, 351, 30319), "genres": (360, 361, 30161)}
+# Title rows occupy the first two slots, in the server's best-first order.
+TITLE_SLOTS = ((310, 311), (320, 321))
+ROW_IDS = {"episodes": (330, 331, 30292), "collections": (340, 341, 30122),
+           "people": (350, 351, 30319), "genres": (360, 361, 30161)}
+TITLE_NAMES = {"movies": 30279, "shows": 30280}
+RESULT_LISTS = [slot[0] for slot in TITLE_SLOTS] + [row[0] for row in ROW_IDS.values()]
 
 A_REMOTE_0, A_REMOTE_9, A_RIGHT = 58, 67, 2   # a remote's number keys; Right
 PAUSE = 0.35                        # seconds of quiet before searching, as the Apple app
@@ -35,7 +38,7 @@ PAUSE = 0.35                        # seconds of quiet before searching, as the 
 
 class SearchWindow(ArcWindow):
     # The result rows, top to bottom (each a group of its title and list; see ArcWindow.ROW_STOPS).
-    ROW_STOPS = tuple((ROW_IDS[k][0],) for k in ("top", "episodes", "collections", "people", "genres"))
+    ROW_STOPS = tuple((list_id,) for list_id in RESULT_LISTS)
     xml = "script-arc-search.xml"
 
     def __init__(self, *args, **kwargs):
@@ -118,15 +121,20 @@ class SearchWindow(ArcWindow):
         elif q:
             log.debug("search: %d rows", len(rows))
         filled = {}
+        title_slots = iter(TITLE_SLOTS)
         for kind, style, entries in rows:
-            list_id = ROW_IDS[kind][0]
+            if kind in TITLE_NAMES:
+                list_id, title_id = next(title_slots)
+                self.set_label(title_id, T(TITLE_NAMES[kind]))
+            else:
+                list_id = ROW_IDS[kind][0]
             filled[list_id] = (kind, style, entries)
         focused_row = self.getFocusId() if self.getFocusId() in filled else None
-        for kind, (list_id, _title, _name) in ROW_IDS.items():
+        for list_id in RESULT_LISTS:
             ctrl = self.list_control(list_id)
             ctrl.reset()
             if list_id in filled:
-                _kind, style, entries = filled[list_id]
+                kind, style, entries = filled[list_id]
                 ctrl.addItems([self._list_item(kind, style, e) for e in entries])
                 self.rows[list_id] = (kind, entries)
         if error is not None:
@@ -213,7 +221,7 @@ class SearchWindow(ArcWindow):
         if not self.nav or (code not in ACTION_CONTEXT and code not in ACTION_PLAY):
             return False
         kind, item, pos = self._selected(focus)
-        if item is None or kind not in ("top", "episodes"):
+        if item is None or kind not in ("movies", "shows", "episodes"):
             return False
         if code in ACTION_CONTEXT:
             ctrl = self.list_control(focus)
